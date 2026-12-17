@@ -1,15 +1,15 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/hibr-wordmark-dark.svg">
-    <img src="assets/logo/hibr-wordmark-light.svg" alt="Hibr (حبر)" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark-dark.svg">
+    <img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark-light.svg" alt="Hibr (حبر)" width="420">
   </picture>
 </p>
 
 <p align="center"><b>Pull, run and compare OCR models locally, in every language.</b></p>
 
-> Status: early prototype (Phase 4 of 6). Expect breaking changes.
+> Status: early preview (0.1). Expect breaking changes.
 
-<p align="center"><img src="docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
 
 Hibr gives every OCR engine one interface. Install the engines you want, then read images and PDFs with
 any of them through the same API, and compare the results.
@@ -34,7 +34,7 @@ JSON with boxes, or a **searchable PDF**.
 
 | Compare engines on the same page | Pull and manage models | Light theme |
 |---|---|---|
-| ![Compare](docs/screenshots/compare.png) | ![Models](docs/screenshots/models.png) | ![Light theme](docs/screenshots/read-light.png) |
+| ![Compare](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/compare.png) | ![Models](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/models.png) | ![Light theme](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read-light.png) |
 
 The app is a small native window (Tauri, about 9 MB). It starts the Hibr engine (`hibr serve`) in the background
 and stops it when you close the window. Build it from source:
