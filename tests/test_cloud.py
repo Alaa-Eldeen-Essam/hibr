@@ -64,6 +64,17 @@ def test_mistral_markdown_becomes_lines_and_tables(home, monkeypatch):
     assert lines[3].text == "فاتورة رقم ١١٧"
 
 
+def test_mistral_separate_tables_are_put_back(home, monkeypatch):
+    keys.set_key("mistral", "m-key-1234567890")
+    monkeypatch.setattr(cloud, "post_json", lambda *a: {"pages": [{
+        "index": 0, "markdown": "Invoice\n\n[tbl-0.md](tbl-0.md)\n\nThanks",
+        "tables": [{"id": "tbl-0.md", "content": "| Item | Qty |\n|---|---|\n| Stapler | 5 |", "format": "markdown"}]}]})
+    lines = OCR("mistral", langs="en").read(IMG).pages[0].lines
+    assert any(l.label == "Table" for l in lines)
+    assert not any("tbl-0" in l.text for l in lines)
+    assert any(l.text.startswith("| Item | Qty |") for l in lines)
+
+
 def test_gemini_json_with_boxes(home, monkeypatch):
     keys.set_key("gemini", "g-key-1234567890")
     sent = {}

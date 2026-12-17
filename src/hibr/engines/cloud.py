@@ -40,6 +40,9 @@ def post_json(url: str, body: dict, headers: dict, provider: str) -> dict:
         detail = e.read().decode("utf-8", "replace")[:300]
         if e.code in (401, 403):
             raise HibrError(f"{provider} rejected the API key ({e.code}). Check it with `hibr key set {provider}`.") from e
+        if e.code == 402 and provider == "mistral":
+            raise HibrError("mistral: this account has no API budget (402). Turn on API pay-as-you-go at "
+                            "https://admin.mistral.ai/subscription; the free plan no longer includes the API.") from e
         if e.code == 429:
             raise HibrError(f"{provider}: rate limit or quota reached (429). Try again later.") from e
         raise HibrError(f"{provider} error {e.code}: {detail}") from e
@@ -96,7 +99,17 @@ class MistralOCR(CloudEngine):
                 "document": {"type": "image_url", "image_url": f"data:image/png;base64,{_png_b64(image)}"}}
         out = post_json("https://api.mistral.ai/v1/ocr", body, {"Authorization": f"Bearer {self.key}"}, "mistral")
         pages = out.get("pages") or []
-        return markdown_to_lines("\n\n".join(p.get("markdown", "") for p in pages))
+        return markdown_to_lines("\n\n".join(_inline_tables(p) for p in pages))
+
+
+def _inline_tables(page: dict) -> str:
+    """Put tables Mistral returns separately back where their [tbl-0.md](tbl-0.md) placeholder is."""
+    md = page.get("markdown", "")
+    for table in page.get("tables") or []:
+        tid, content = table.get("id"), table.get("content", "")
+        if tid:
+            md = md.replace(f"[{tid}]({tid})", content)
+    return md
 
 
 # ---------------------------------------------------------------- Gemini
@@ -136,7 +149,7 @@ class Gemini(CloudEngine):
     provider = "gemini"
     description = "Google Gemini (cloud, your API key): lines with boxes and labels; sends the page to Google"
     licence = "Gemini API terms"
-    default_variant = "gemini-4-hydrogen"
+    default_variant = "gemini-3.1-flash-lite"  # 5 s a page; gemini-4-hydrogen thinks for minutes
 
     def read_image(self, image):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.variant}:generateContent"
