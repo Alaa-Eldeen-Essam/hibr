@@ -166,7 +166,7 @@ def _parse_pages(pages: Optional[str]):
 def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         model: str = typer.Option("auto", "--model", "-m", help="Engine, e.g. surya, nuqta:4b, paddle"),
         lang: str = typer.Option("en", "--lang", "-l", help="Languages, e.g. ar,en"),
-        fmt: str = typer.Option("text", "--format", "-f", help="text | md | json"),
+        fmt: str = typer.Option("text", "--format", "-f", help="text | md | json | pdf (searchable, needs -o)"),
         out: Optional[Path] = typer.Option(None, "--out", "-o", help="Write to a file instead of the screen"),
         pages: Optional[str] = typer.Option(None, "--pages", "-p", help="PDF pages, e.g. 1-3,5"),
         refine_numbers: bool = typer.Option(False, "--refine-numbers", help="Re-read lines with numbers (slower)"),
@@ -175,15 +175,31 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
     from .errors import HibrError
     from .ocr import OCR
 
+    if fmt == "pdf" and not out:
+        _fail("--format pdf needs --out file.pdf")
     try:
         with err.status("Loading engine ..."):
             ocr = OCR(model, langs=lang, refine_numbers=refine_numbers, device=device)
         with err.status(f"Reading with {ocr.name} ..."):
-            result = ocr.read(file, _parse_pages(pages))
+            from .inputs import load_pages
+
+            images = load_pages(file, _parse_pages(pages))
+            result = ocr.read_images(images)
     except HibrError as e:
         _fail(str(e))
     except Exception as e:  # an engine crashed: one readable line, not a traceback
         _fail(f"{model} failed: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
+    if fmt == "pdf":
+        if not out:
+            _fail("--format pdf needs --out file.pdf")
+        from .pdf import searchable_pdf
+
+        try:
+            out.write_bytes(searchable_pdf(result, images))
+        except HibrError as e:
+            _fail(str(e))
+        err.print(f"[green]✓[/] {out}  [dim]{ocr.name} · {len(result.pages)} page(s) · {result.seconds:.1f}s[/]")
+        return
     text = {"text": result.text, "md": result.to_markdown(), "json": result.to_json(indent=2)}.get(fmt)
     if text is None:
         _fail("--format must be text, md or json")
@@ -216,9 +232,17 @@ def compare(file: Path = typer.Argument(..., exists=True),
 
 
 @app.command()
-def serve():
-    """Start the local REST API (coming in Phase 3)."""
-    _fail("`hibr serve` arrives in the next release.", 2)
+def serve(host: str = typer.Option("127.0.0.1", "--host", help="Use 0.0.0.0 to allow other machines (no auth!)"),
+          port: int = typer.Option(8765, "--port")):
+    """Start the local REST API. Docs at http://127.0.0.1:8765/docs"""
+    try:
+        from .server import run as run_server
+    except ImportError:
+        _fail("The API needs: pip install hibr[server]")
+    if host not in ("127.0.0.1", "localhost"):
+        err.print("[yellow]Warning:[/] the API has no authentication; anyone who can reach this port can use it.")
+    console.print(f"Hibr API on [cyan]http://{host}:{port}[/]  ·  docs: http://{host}:{port}/docs  ·  models: {__import__('hibr').config.home()}")
+    run_server(host, port)
 
 
 def main():

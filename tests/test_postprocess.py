@@ -44,3 +44,10 @@ def test_merge_rows_orders_arabic_right_to_left():
     merged = merge_rows(parts)
     assert [l.text for l in merged] == ["Invoice No. 2025-117", "فاتورة رقم ١١٧ الإجمالي ١٢٥٠ جنيه"]
     assert merged[1].bbox == (20, 120, 560, 160)
+
+
+def test_visual_order_for_pdf():
+    from hibr.pdf import visual_order
+
+    assert visual_order("Invoice 117") == "Invoice 117"
+    assert visual_order("رقم ١١٧ جنيه") == "هينج ١١٧ مقر"  # Arabic runs reversed, numbers kept

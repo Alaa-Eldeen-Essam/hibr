@@ -1,0 +1,268 @@
+"""Hibr's local REST API (`hibr serve`). One stable API in front of every engine.
+
+    GET    /api/version                     version and model folder
+    GET    /api/engines                     engines and whether their Python package is installed
+    GET    /api/catalog                     what can be pulled
+    GET    /api/models                      installed models
+    GET    /api/pull/plan?name=nuqta        files, sizes and sources, without downloading
+    POST   /api/pull       {"name": ...}    download; streams NDJSON progress lines
+    DELETE /api/models/{name}               delete a model
+    POST   /api/ocr        multipart        OCR one image/PDF -> JSON (text, markdown, lines) or searchable PDF
+    POST   /api/compare    multipart        several engines on the same file
+
+Engines stay loaded between requests (the llama.cpp server too), so only the first call per engine is slow.
+Interactive docs: http://127.0.0.1:8765/docs
+"""
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import time
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel
+
+from . import __version__, config
+from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, UnsupportedLanguage
+from .inputs import load_pages
+from .ocr import OCR, list_engines
+
+DEFAULT_HOST, DEFAULT_PORT = "127.0.0.1", 8765
+MAX_UPLOAD = 200 * 1024 * 1024
+
+app = FastAPI(title="Hibr", version=__version__,
+              description="Pull, run and compare OCR models locally, in every language.")
+# The desktop app (Tauri) and local web pages call the API from the browser.
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(tauri://localhost|https?://(tauri\.)?localhost(:\d+)?"
+                   r"|https?://127\.0\.0\.1(:\d+)?)$", allow_methods=["*"], allow_headers=["*"])
+
+# ---------------------------------------------------------------- engine pool
+
+_pool: dict[tuple, tuple[OCR, threading.Lock]] = {}
+_pool_lock = threading.Lock()
+
+
+def _engine(name: str, langs: str, device: str) -> tuple[OCR, threading.Lock]:
+    """One loaded OCR per (engine, languages, device). Engines are not thread-safe: each has its own lock."""
+    key = (name.lower(), langs.lower().replace(" ", ""), device)
+    with _pool_lock:
+        if key not in _pool:
+            _pool[key] = (OCR(name, langs=langs, device=device), threading.Lock())
+        return _pool[key]
+
+
+def _http_error(e: Exception) -> HTTPException:
+    if isinstance(e, (ModelNotInstalled, EngineNotInstalled)):
+        return HTTPException(424, str(e))  # a model or engine must be installed first
+    if isinstance(e, UnsupportedLanguage):
+        return HTTPException(422, str(e))
+    if isinstance(e, (HibrError, FileNotFoundError)):
+        return HTTPException(400, str(e))
+    return HTTPException(500, f"{type(e).__name__}: {e}")
+
+
+def _pages(spec: Optional[str]):
+    if not spec:
+        return None
+    out = []
+    for part in spec.split(","):
+        a, _, b = part.strip().partition("-")
+        out.extend(range(int(a) - 1, int(b or a)))
+    return out
+
+
+async def _upload_bytes(file: UploadFile) -> bytes:
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "empty file")
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, f"file larger than {MAX_UPLOAD // 1024 // 1024} MB")
+    return data
+
+
+# ---------------------------------------------------------------- info
+
+
+@app.get("/api/version")
+def version():
+    return {"version": __version__, "home": str(config.home())}
+
+
+@app.get("/api/engines")
+def engines():
+    return list_engines()
+
+
+@app.get("/api/catalog")
+def catalog():
+    from .registry.catalog import CATALOG
+
+    return [{"name": n, "description": d, "size": s} for n, d, s in CATALOG]
+
+
+@app.get("/api/models")
+def models():
+    from .registry.catalog import installed_packages
+
+    return [{"name": p.name, "engine": p.engine, "size": p.disk_size(), "licence": p.licence}
+            for p in installed_packages()]
+
+
+# ---------------------------------------------------------------- pull / delete
+
+
+class PullRequest(BaseModel):
+    name: str
+
+
+def _plan(name: str):
+    from .registry.catalog import resolve
+
+    pkg = resolve(name)
+    specs = pkg.specs()
+    return pkg, specs, [{"file": s.dest.name, "size": s.size, "installed": s.exists(),
+                         "source": str(s.local_source()) if s.local_source() else s.url.split("?")[0]}
+                        for s in specs]
+
+
+@app.get("/api/pull/plan")
+def pull_plan(name: str):
+    """What `POST /api/pull` would download. Nothing is fetched."""
+    try:
+        pkg, specs, files = _plan(name)
+    except Exception as e:
+        raise _http_error(e)
+    missing = [s for s in specs if not s.exists() and not s.local_source()]
+    return {"name": pkg.name, "description": pkg.description, "licence": pkg.licence,
+            "installed": pkg.installed(), "download_bytes": sum(s.size or 0 for s in missing), "files": files}
+
+
+@app.post("/api/pull")
+def pull(req: PullRequest):
+    """Download a model. Streams one JSON object per line: {status, file?, completed?, total?}."""
+    from .registry.download import fetch
+
+    try:
+        pkg, specs, _ = _plan(req.name)
+    except Exception as e:
+        raise _http_error(e)
+
+    events: queue.Queue = queue.Queue()
+
+    def work():
+        try:
+            for s in specs:
+                last = [0.0]
+
+                def progress(done, total, name=s.dest.name):
+                    if time.time() - last[0] > 0.25:  # at most 4 updates per second
+                        last[0] = time.time()
+                        events.put({"status": "downloading", "file": name, "completed": done, "total": total})
+
+                how = fetch(s, progress)
+                events.put({"status": how, "file": s.dest.name, "completed": s.size, "total": s.size})
+            pkg.post_install()
+            events.put({"status": "success", "name": pkg.name, "size": pkg.disk_size()})
+        except Exception as e:
+            events.put({"status": "error", "error": f"{type(e).__name__}: {e}"})
+        events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def stream():
+        while (event := events.get()) is not None:
+            yield json.dumps(event, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+@app.delete("/api/models/{name}")
+def delete_model(name: str):
+    from .registry.catalog import resolve
+
+    try:
+        pkg = resolve(name)
+    except Exception as e:
+        raise _http_error(e)
+    if not pkg.installed():
+        raise HTTPException(404, f"{pkg.name} is not installed")
+    with _pool_lock:  # forget loaded engines that may hold the files open
+        _pool.clear()
+    from .runtime.llama import stop_all
+
+    stop_all()
+    pkg.remove()
+    return {"status": "removed", "name": pkg.name}
+
+
+# ---------------------------------------------------------------- OCR
+
+
+@app.post("/api/ocr")
+async def ocr(file: UploadFile = File(...),
+              engine: str = Form("auto"),
+              langs: str = Form("en"),
+              format: str = Form("json"),
+              pages: Optional[str] = Form(None),
+              refine_numbers: bool = Form(False),
+              fix_digits: bool = Form(True),
+              device: str = Form("auto")):
+    """OCR an image or PDF. format: json (text + markdown + lines with boxes) | text | md | pdf (searchable)."""
+    data = await _upload_bytes(file)
+    try:
+        images = load_pages(data, _pages(pages))
+        reader, lock = _engine(engine, langs, device)
+        with lock:
+            reader.refine_numbers, reader.fix_digits = refine_numbers, fix_digits
+            result = reader.read_images(images)
+        if format == "pdf":
+            from .pdf import searchable_pdf
+
+            stem = (file.filename or "document").rsplit(".", 1)[0]
+            return Response(searchable_pdf(result, images), media_type="application/pdf",
+                            headers={"Content-Disposition": f'attachment; filename="{stem}.ocr.pdf"'})
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise _http_error(e)
+    if format == "text":
+        return Response(result.text, media_type="text/plain; charset=utf-8")
+    if format == "md":
+        return Response(result.to_markdown(), media_type="text/markdown; charset=utf-8")
+    if format != "json":
+        raise HTTPException(422, "format must be json, text, md or pdf")
+    return {**result.to_dict(), "text": result.text, "markdown": result.to_markdown(), "seconds": result.seconds}
+
+
+@app.post("/api/compare")
+async def compare(file: UploadFile = File(...),
+                  engines: str = Form(..., description="Comma-separated, e.g. surya,nuqta,tesseract"),
+                  langs: str = Form("en"),
+                  pages: Optional[str] = Form("1"),
+                  device: str = Form("auto")):
+    data = await _upload_bytes(file)
+    try:
+        images = load_pages(data, _pages(pages))
+    except Exception as e:
+        raise _http_error(e)
+    out = []
+    for name in [n.strip() for n in engines.split(",") if n.strip()]:
+        try:
+            reader, lock = _engine(name, langs, device)
+            with lock:
+                result = reader.read_images(images)
+            out.append({"engine": name, "text": result.text, "seconds": result.seconds,
+                        "pages": result.to_dict()["pages"]})
+        except Exception as e:
+            out.append({"engine": name, "error": str(e)})
+    return out
+
+
+def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
+    import uvicorn
+
+    uvicorn.run(app, host=host, port=port, log_level="info")

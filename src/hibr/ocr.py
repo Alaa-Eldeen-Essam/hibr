@@ -55,8 +55,12 @@ class OCR:
         return self.engine.name
 
     def read(self, source: Source, pages: Iterable[int] | None = None) -> Result:
+        return self.read_images(load_pages(source, pages))
+
+    def read_images(self, images: list) -> Result:
+        """OCR already-loaded page images (PIL). `read()` is load_pages() + this."""
         result = Result(engine=self.engine.name, languages=self.langs)
-        for i, image in enumerate(load_pages(source, pages)):
+        for i, image in enumerate(images):
             t = time.perf_counter()
             page = Page(index=i, width=image.width, height=image.height, lines=self.engine.read_image(image))
             if self.fix_digits:

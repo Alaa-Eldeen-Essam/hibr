@@ -7,7 +7,7 @@
 
 <p align="center"><b>Pull, run and compare OCR models locally, in every language.</b></p>
 
-> Status: early prototype (Phase 2 of 6). Expect breaking changes.
+> Status: early prototype (Phase 3 of 6). Expect breaking changes.
 
 Hibr gives every OCR engine one interface. Install the engines you want, then read images and PDFs with
 any of them through the same API, and compare the results.
@@ -28,6 +28,25 @@ hibr rm nuqta
 Hibr never downloads a model silently. `hibr pull` lists the files, sizes and sources first, verifies each file
 after download, and reuses copies that already exist on disk (for example an existing Hugging Face or PaddleX
 cache) instead of downloading them again.
+
+## REST API
+
+```bash
+hibr serve                              # http://127.0.0.1:8765  ·  interactive docs at /docs
+curl -F file=@invoice.pdf -F engine=surya -F langs=ar,en http://127.0.0.1:8765/api/ocr
+curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/ocr -o scan.ocr.pdf
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF** |
+| `POST /api/compare` | Several engines on the same file |
+| `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
+| `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
+| `DELETE /api/models/{name}` | Delete a model |
+
+Engines stay loaded between requests: in a local test, Surya took 11.5 s on the first request and 0.65 s on the
+second. The API listens on 127.0.0.1 by default and has no authentication.
 
 ## Python
 
