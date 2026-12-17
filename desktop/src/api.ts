@@ -1,0 +1,118 @@
+// Client for Hibr's local REST API (hibr serve) plus the few native calls the Tauri shell offers.
+
+export type BBox = [number, number, number, number];
+export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null }
+export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number }
+export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number }
+export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean }
+export interface ModelInfo { name: string; engine: string; size: number; licence: string }
+export interface CatalogItem { name: string; description: string; size: string }
+export interface PlanFile { file: string; size: number | null; installed: boolean; source: string }
+export interface PullPlan { name: string; description: string; licence: string; installed: boolean; download_bytes: number; files: PlanFile[] }
+export interface PreviewPage { width: number; height: number; ocr_width: number; ocr_height: number; png: string }
+export interface Preview { page_count: number; pages: PreviewPage[] }
+export interface CompareRow { engine: string; text?: string; seconds?: number; error?: string; pages?: Page[] }
+export interface PullEvent { status: string; file?: string; completed?: number | null; total?: number | null; error?: string; name?: string; size?: number }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+  /** "hibr pull nuqta" -> "nuqta" when the server says a model is missing. */
+  get missingModel(): string | null {
+    const m = this.status === 424 ? /hibr pull (\S+)/.exec(this.message) : null;
+    return m ? m[1] : null;
+  }
+}
+
+let base = "http://127.0.0.1:8765";
+export const setPort = (port: number) => { base = `http://127.0.0.1:${port}`; };
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(base + path, init);
+  } catch {
+    throw new ApiError(0, "The Hibr engine is not running.");
+  }
+  if (!r.ok) {
+    let detail = r.statusText;
+    try { detail = (await r.json()).detail ?? detail; } catch { /* not JSON */ }
+    throw new ApiError(r.status, typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  const type = r.headers.get("content-type") ?? "";
+  return (type.includes("json") ? r.json() : r.blob()) as Promise<T>;
+}
+
+function form(file: Blob, name: string, fields: Record<string, string | boolean | undefined>) {
+  const f = new FormData();
+  f.append("file", file, name);
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) f.append(k, String(v));
+  return f;
+}
+
+export const api = {
+  version: () => call<{ version: string; home: string }>("/api/version"),
+  engines: () => call<EngineInfo[]>("/api/engines"),
+  models: () => call<ModelInfo[]>("/api/models"),
+  catalog: () => call<CatalogItem[]>("/api/catalog"),
+  plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
+  remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  preview: (file: Blob, name: string) => call<Preview>("/api/preview", { method: "POST", body: form(file, name, {}) }),
+  ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; pages?: string }) =>
+    call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "json" }) }),
+  ocrPdf: (file: Blob, name: string, o: { engine: string; langs: string }) =>
+    call<Blob>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "pdf" }) }),
+  compare: (file: Blob, name: string, engines: string[], langs: string) =>
+    call<CompareRow[]>("/api/compare", { method: "POST", body: form(file, name, { engines: engines.join(","), langs }) }),
+
+  /** Streams NDJSON progress lines from POST /api/pull. */
+  async pull(name: string, onEvent: (e: PullEvent) => void) {
+    const r = await fetch(base + "/api/pull", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+    });
+    if (!r.ok || !r.body) throw new ApiError(r.status, (await r.json().catch(() => ({}))).detail ?? "pull failed");
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line) onEvent(JSON.parse(line));
+      }
+    }
+  },
+};
+
+// ---------------------------------------------------------------- native (Tauri) bridge
+
+export const inTauri = () => "__TAURI_INTERNALS__" in window;
+
+export async function native<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
+  if (!inTauri()) return null;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+/** Save bytes through a native "Save as" dialog, or a browser download outside Tauri. */
+export async function saveFile(defaultName: string, data: Blob, filterName: string, ext: string) {
+  if (inTauri()) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const path = await save({ defaultPath: defaultName, filters: [{ name: filterName, extensions: [ext] }] });
+    if (!path) return false;
+    await native("save_bytes", { path, data: Array.from(new Uint8Array(await data.arrayBuffer())) });
+    return true;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(data);
+  a.download = defaultName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return true;
+}
+
+export const formatBytes = (n: number | null | undefined) =>
+  n == null ? "?" : n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;

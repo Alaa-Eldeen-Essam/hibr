@@ -55,7 +55,7 @@ def normalize_line(text: str) -> str:
     if not has_digits(text):
         return text
     text = re.sub(f"(?<=[{_D}])\\s*([/:\\-])\\s*(?=[{_D}])", r"\1", text)
-    text = re.sub(r"([/:\-])\1+", r"\1", text)
+    text = re.sub(f"(?<=[{_D}])([/:\\-])\\1+(?=[{_D}])", r"\1", text)  # 12//03 -> 12/03, but keep |---| rules
     return _NUMBER_RE.sub(_fix_number, text)
 
 

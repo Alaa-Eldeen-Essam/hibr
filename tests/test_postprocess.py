@@ -51,3 +51,16 @@ def test_visual_order_for_pdf():
 
     assert visual_order("Invoice 117") == "Invoice 117"
     assert visual_order("رقم ١١٧ جنيه") == "هينج ١١٧ مقر"  # Arabic runs reversed, numbers kept
+
+
+def test_table_html_keeps_cells_apart():
+    from hibr.engines.vlm import html_to_text
+
+    html = "<table><tr><th>Item</th><th>Qty</th></tr><tr><td>A4 paper</td><td>12</td></tr></table>"
+    assert html_to_text(html) == "| Item | Qty |\n|---|---|\n| A4 paper | 12 |"
+    assert html_to_text("<p>Hello <b>world</b></p>") == "Hello world"
+
+
+def test_markdown_rules_survive_digit_cleanup():
+    assert normalize_line("| 12 | 180 |\n|---|---|") == "| 12 | 180 |\n|---|---|"
+    assert normalize_line("12//03//2025") == "12/03/2025"

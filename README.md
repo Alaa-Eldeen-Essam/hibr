@@ -7,10 +7,33 @@
 
 <p align="center"><b>Pull, run and compare OCR models locally, in every language.</b></p>
 
-> Status: early prototype (Phase 3 of 6). Expect breaking changes.
+> Status: early prototype (Phase 4 of 6). Expect breaking changes.
+
+<p align="center"><img src="docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
 
 Hibr gives every OCR engine one interface. Install the engines you want, then read images and PDFs with
 any of them through the same API, and compare the results.
+
+## Desktop app
+
+Drop a scan, photo or PDF; Hibr draws what it found on the page and lists the text next to it. Hover a line to see
+its box. Tables become real tables, and right-to-left lines stay right to left. Save the result as text, Markdown,
+JSON with boxes, or a **searchable PDF**.
+
+| Compare engines on the same page | Pull and manage models | Light theme |
+|---|---|---|
+| ![Compare](docs/screenshots/compare.png) | ![Models](docs/screenshots/models.png) | ![Light theme](docs/screenshots/read-light.png) |
+
+The app is a small native window (Tauri, about 9 MB). It starts the Hibr engine (`hibr serve`) in the background
+and stops it when you close the window. Build it from source:
+
+```bash
+pip install -e ".[all,server,pdf]"     # the engine
+cd desktop && npm install && npx tauri build
+```
+
+Screenshots are taken from the real app with `scripts/take_screenshots.ps1` on the bundled sample invoice
+(`desktop/public/sample-invoice.png`, invented company and numbers).
 
 ## Command line
 
@@ -85,4 +108,5 @@ Apache-2.0. Each engine and model keeps its own licence (see the table above).
 ## Logo
 
 The logo files are in `assets/logo/` and are rebuilt with `python scripts/build_logo.py`.
-Fonts: Inter and Noto Kufi Arabic (SIL Open Font License), converted to outlines.
+Fonts: Inter and Noto Kufi Arabic (SIL Open Font License), converted to outlines. The desktop app bundles Inter,
+Noto Kufi Arabic and Noto Naskh Arabic under the same licence (`desktop/src/fonts/OFL.txt`).

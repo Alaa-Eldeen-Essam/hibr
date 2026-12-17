@@ -1,0 +1,25 @@
+[package]
+name = "hibr-desktop"
+version = "0.1.0"
+description = "Hibr desktop: pull, run and compare OCR models locally"
+authors = ["Alaa Eldeen Essam"]
+license = "Apache-2.0"
+edition = "2021"
+
+[lib]
+name = "hibr_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

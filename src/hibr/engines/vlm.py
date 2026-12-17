@@ -27,7 +27,23 @@ _TAG = re.compile(r"<[^>]+>")
 _BREAK = re.compile(r"<br\s*/?>|</(p|li|tr|h\d|div)>", re.I)
 
 
+_ROW = re.compile(r"<tr[^>]*>(.*?)</tr>", re.I | re.S)
+_CELL = re.compile(r"<t[dh][^>]*>(.*?)</t[dh]>", re.I | re.S)
+
+
+def _clean(fragment: str) -> str:
+    return " ".join(html.unescape(_TAG.sub(" ", fragment)).split())
+
+
 def html_to_text(fragment: str) -> str:
+    """Block HTML -> text. Tables become Markdown rows (| a | b |) with a header rule, so cells stay apart."""
+    if "<tr" in fragment.lower():
+        rows = [[_clean(c) for c in _CELL.findall(r)] for r in _ROW.findall(fragment)]
+        rows = [r for r in rows if any(r)]
+        if rows:
+            out = ["| " + " | ".join(r) + " |" for r in rows]
+            out.insert(1, "|" + "---|" * len(rows[0]))
+            return "\n".join(out)
     text = _TAG.sub("", _BREAK.sub("\n", fragment))
     return "\n".join(l.strip() for l in html.unescape(text).splitlines() if l.strip())
 

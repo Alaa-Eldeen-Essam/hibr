@@ -238,6 +238,28 @@ async def ocr(file: UploadFile = File(...),
     return {**result.to_dict(), "text": result.text, "markdown": result.to_markdown(), "seconds": result.seconds}
 
 
+@app.post("/api/preview")
+async def preview(file: UploadFile = File(...), max_pages: int = Form(20), width: int = Form(1200)):
+    """Page images for display (PNG, base64). OCR boxes are in the pixel space of `ocr_width` x `ocr_height`."""
+    import base64
+    import io
+
+    data = await _upload_bytes(file)
+    try:
+        pages = load_pages(data)
+    except Exception as e:
+        raise _http_error(e)
+    out = []
+    for img in pages[:max_pages]:
+        small = img.copy()
+        small.thumbnail((width, width * 4))
+        buf = io.BytesIO()
+        small.save(buf, format="PNG", optimize=True)
+        out.append({"width": small.width, "height": small.height, "ocr_width": img.width, "ocr_height": img.height,
+                    "png": base64.b64encode(buf.getvalue()).decode()})
+    return {"page_count": len(pages), "pages": out}
+
+
 @app.post("/api/compare")
 async def compare(file: UploadFile = File(...),
                   engines: str = Form(..., description="Comma-separated, e.g. surya,nuqta,tesseract"),
