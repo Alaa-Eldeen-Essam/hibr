@@ -29,7 +29,7 @@ engine above; it finds `hibr` on PATH or in a conda env named `ocrhub`, or you s
 ## Desktop app
 
 Drop a scan, photo or PDF; Hibr draws what it found on the page and lists the text next to it. Hover a line to see
-its box. Tables become real tables, and right-to-left lines stay right to left. Save the result as text, Markdown,
+its box. Double-click a line to fix it, or drag a box over the page to read that area again with another engine. Tables become real tables, and right-to-left lines stay right to left. Save the result as text, Markdown,
 JSON with boxes, or a **searchable PDF**.
 
 | Compare engines on the same page | Pull and manage models | Light theme |
@@ -93,6 +93,7 @@ curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/oc
 | Endpoint | What it does |
 |---|---|
 | `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response |
+| `POST /api/pdf` | A searchable PDF from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |

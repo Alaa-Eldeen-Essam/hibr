@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 (18 Dec 2026)
+
+- Edit the text: double-click a line (or ✎) to fix it; Enter saves, Esc cancels, an empty line deletes it. The text
+  that comes back from a re-read area can be fixed before you replace. Edited lines are marked in the app and in JSON.
+- Save as searchable PDF keeps your edits and replaced areas (new `POST /api/pdf` builds the PDF from a result
+  instead of reading the document again).
+- Re-read area: the crop is read on a white page, so Surya no longer returns nothing for a dragged box around one
+  line, and Tesseract finds more. A single line from an engine without boxes (Nuqta) gets the area as its box.
+
 ## 0.2.0 (18 Dec 2026)
 
 - New engines: `claude` (Anthropic SDK; pixel boxes, refusal fallback), `openai`, `openrouter` (Grok, Qwen and

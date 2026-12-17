@@ -92,24 +92,35 @@ class OCR:
 
     def read_region(self, image, box, pad: int = 6) -> Page:
         """Re-read one area of a page (x1, y1, x2, y2 in page pixels). Boxes come back in page pixels.
-        Small crops are upscaled first: detectors miss text in a crop of a single short line."""
+        The crop is upscaled if small and centred on a white page: layout-first engines such as Surya return
+        nothing for a thin strip on its own, and detectors find more text with a margin around it."""
+        from PIL import Image
+
         x1, y1, x2, y2 = (int(round(v)) for v in box)
         x1, y1 = max(0, min(x1, x2) - pad), max(0, min(y1, y2) - pad)
         x2, y2 = min(image.width, max(x1 + 1, x2 + pad)), min(image.height, max(y1 + 1, y2 + pad))
-        crop = image.crop((x1, y1, x2, y2))
-        scale = 1.0
-        if max(crop.size) < 400:
-            scale = min(4.0, 400 / max(crop.size))
+        crop = image.crop((x1, y1, x2, y2)).convert("RGB")
+        scale = min(4.0, max(1.0, 400 / max(crop.size)))
+        if scale > 1:
             crop = crop.resize((round(crop.width * scale), round(crop.height * scale)))
+        width = max(1000, crop.width + 100)
+        height = max(width * 3 // 4, crop.height + 100)
+        canvas = Image.new("RGB", (width, height), "white")
+        ox, oy = (width - crop.width) // 2, (height - crop.height) // 2
+        canvas.paste(crop, (ox, oy))
         layout, self.layout = self.layout, False  # layout models need a whole page
         try:
-            page = self.read_images([crop]).pages[0]
+            page = self.read_images([canvas]).pages[0]
         finally:
             self.layout = layout
         for line in page.lines:
             if line.bbox:
                 bx1, by1, bx2, by2 = line.bbox
-                line.bbox = (x1 + bx1 / scale, y1 + by1 / scale, x1 + bx2 / scale, y1 + by2 / scale)
+                line.bbox = (x1 + (bx1 - ox) / scale, y1 + (by1 - oy) / scale,
+                             x1 + (bx2 - ox) / scale, y1 + (by2 - oy) / scale)
+        if len(page.lines) == 1 and page.lines[0].bbox is None:  # engines without boxes (nuqta): the area is the box
+            page.lines[0].bbox = (float(min(box[0], box[2])), float(min(box[1], box[3])),
+                                  float(max(box[0], box[2])), float(max(box[1], box[3])))
         page.width, page.height = image.width, image.height
         return page
 

@@ -240,3 +240,9 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .batch-row .note { color: var(--muted); font-size: 12.5px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .batch-row.error .note { color: var(--bad); }
 .area-bar .select { max-width: 240px; }
+
+/* edit a line */
+.ln.edited { border-inline-start-color: var(--good); }
+.ln-edit { width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 8px; resize: vertical; unicode-bidi: plaintext; outline: none; }
+.area-edit { width: 100%; box-sizing: border-box; font: inherit; font-family: var(--doc); border: 1px solid var(--line-2); resize: vertical; outline: none; }
+.area-edit:focus { border-color: var(--accent); }

@@ -13,7 +13,7 @@ const LOW = 0.6; // lines below this confidence get an amber marker
 const isLow = (l: Line) => l.confidence != null && l.confidence < LOW;
 
 /** An area of the page being re-read with another engine. box is in page pixels. */
-interface Area { box: BBox; engine: string; busy: boolean; lines: Line[] | null; error?: string }
+interface Area { box: BBox; engine: string; busy: boolean; lines: Line[] | null; text?: string; error?: string }
 const inside = (l: Line, b: BBox) => {
   if (!l.bbox) return false;
   const cx = (l.bbox[0] + l.bbox[2]) / 2, cy = (l.bbox[1] + l.bbox[3]) / 2;
@@ -36,6 +36,8 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [picking, setPicking] = useState(false);
   const [drag, setDrag] = useState<[number, number, number, number] | null>(null); // fractions of the page
   const [area, setArea] = useState<Area | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
 
   // Demo mode: #/read?sample=1 opens the bundled sample once the engine is ready (also used for screenshots).
   useEffect(() => {
@@ -46,6 +48,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setError(null);
     setPage(0);
     setArea(null);
+    setEditing(null);
     setDoc({ file, preview: null, result: null });
     try {
       const preview = await api.preview(file, file.name);
@@ -60,7 +63,9 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
 
   async function run(file = doc.file, preview = doc.preview) {
     if (!file || !cloudConsent(engine, ctx.engines)) return;
+    if (doc.result?.pages.some((p) => p.lines.some((l) => l.edited)) && !confirm("Reading again replaces the lines you edited. Continue?")) return;
     setArea(null);
+    setEditing(null);
     setBusy(true);
     setError(null);
     try {
@@ -83,6 +88,27 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
              conf: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : null,
              low: confs.filter((c) => c < LOW).length };
   }, [doc.result]);
+
+  // ---- edit a line: double-click or ✎; Enter saves, Shift+Enter adds a line break, Esc cancels, empty deletes
+  function startEdit(i: number) {
+    if (!resultPage) return;
+    setEditing(i);
+    setDraft(resultPage.lines[i].text);
+  }
+  function saveEdit() {
+    if (editing == null || !doc.result) return;
+    const i = editing;
+    setEditing(null);
+    const line = doc.result.pages[page].lines[i];
+    const text = draft.trim();
+    if (text === line.text) return;
+    const lines = text
+      ? doc.result.pages[page].lines.map((l, j) => (j === i ? { ...l, text, edited: true, confidence: null } : l))
+      : doc.result.pages[page].lines.filter((_, j) => j !== i);
+    const pages = doc.result.pages.map((p, k) => (k === page ? { ...p, lines } : p));
+    setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
+    ctx.toast(text ? "Line edited" : "Line deleted");
+  }
 
   /** Jump to the next line that needs checking, across pages. */
   function nextLow() {
@@ -121,22 +147,33 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setArea({ ...area, busy: true, error: undefined });
     try {
       const r = await api.ocrRegion(doc.file, doc.file.name, { engine: area.engine, langs: langs.join(","), page: page + 1, box: area.box });
-      setArea({ ...area, busy: false, lines: r.pages[0]?.lines ?? [] });
+      const lines = r.pages[0]?.lines ?? [];
+      setArea({ ...area, busy: false, lines, text: lines.map((l) => l.text).join("\n") });
     } catch (e) {
       setArea({ ...area, busy: false, error: (e as ApiError).message });
     }
   }
+  /** The lines to put in: as read, or as the user edited them (same number of lines keeps each box). */
+  function areaLines(a: Area): Line[] {
+    const read = a.lines ?? [];
+    const text = (a.text ?? "").trim();
+    if (text === read.map((l) => l.text).join("\n").trim()) return read;
+    const parts = text.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (parts.length === read.length) return read.map((l, i) => ({ ...l, text: parts[i], edited: l.text !== parts[i] || l.edited, confidence: l.text !== parts[i] ? null : l.confidence }));
+    return parts.map((p) => ({ text: p, bbox: parts.length === 1 ? a.box : null, confidence: null, label: null, edited: true }));
+  }
   function replaceArea() {
     if (!area?.lines || !doc.result) return;
+    const fresh = areaLines(area);
     const old = doc.result.pages[page].lines;
     const first = old.findIndex((l) => inside(l, area.box));
     const kept = old.filter((l) => !inside(l, area.box));
     let at = first >= 0 ? first : kept.findIndex((l) => l.bbox != null && l.bbox[1] > area.box[1]);
     if (at < 0) at = kept.length;
-    const lines = [...kept.slice(0, at), ...area.lines, ...kept.slice(at)];
+    const lines = [...kept.slice(0, at), ...fresh, ...kept.slice(at)];
     const pages = doc.result.pages.map((p, i) => (i === page ? { ...p, lines } : p));
     setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
-    ctx.toast(`Replaced ${old.length - kept.length} line(s) with ${area.lines.length} from ${area.engine}`);
+    ctx.toast(`Replaced ${old.length - kept.length} line(s) with ${fresh.length} from ${area.engine}`);
     setArea(null);
   }
   const areaRect = drag ? [Math.min(drag[0], drag[2]), Math.min(drag[1], drag[3]), Math.abs(drag[2] - drag[0]), Math.abs(drag[3] - drag[1])]
@@ -149,7 +186,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     let blob: Blob;
     if (kind === "pdf") {
       ctx.toast("Building a searchable PDF …");
-      blob = await api.ocrPdf(doc.file, doc.file.name, { engine: doc.result.engine, langs: langs.join(",") });
+      blob = await api.pdfFromResult(doc.file, doc.file.name, doc.result);
     } else {
       const body = kind === "txt" ? doc.result.text : kind === "md" ? doc.result.markdown : JSON.stringify(doc.result, null, 2);
       blob = new Blob([body], { type: "text/plain;charset=utf-8" });
@@ -219,10 +256,16 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                   <span>Re-read with</span>
                   <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} />
                   <button className="btn primary" disabled={area.busy} onClick={readArea}>{area.busy ? <span className="spin" /> : <IconPlay />} Read</button>
-                  {area.lines && <button className="btn" onClick={replaceArea} disabled={!area.lines.length}>Replace</button>}
+                  {area.lines && <button className="btn" onClick={replaceArea} disabled={!area.text?.trim()}>Replace</button>}
                   <button className="btn ghost" onClick={() => setArea(null)}>Cancel</button>
                   {area.error && <div className="area-out err">{area.error}</div>}
-                  {area.lines && <div className="area-out">{area.lines.length ? area.lines.map((l, i) => <LineText key={i} text={l.text} />) : "No text found in this area."}</div>}
+                  {area.lines && (area.lines.length || area.text
+                    ? <textarea className="area-out area-edit" dir="auto" value={area.text ?? ""} title="Fix the text here before you replace"
+                                rows={Math.min(8, (area.text ?? "").split("\n").length + 1)}
+                                onChange={(e) => setArea({ ...area, text: e.target.value })} />
+                    : <div className="area-out">No text found in this area. Try another engine or a larger box, or type the text:
+                        <button className="link" style={{ color: "var(--accent)", marginInlineStart: 6 }}
+                                onClick={() => setArea({ ...area, text: " " })}>type it</button></div>)}
                 </div>
               )}
               <div className="pane-body doc">
@@ -268,13 +311,27 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                 {doc.result && tab === "lines" && (
                   <div className="lines">
                     {resultPage?.lines.map((l, i) => (
-                      <div key={i} id={`ln-${i}`} className={`ln ${hot === i ? "hot" : ""} ${isLow(l) ? "low" : ""}`}
-                           onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(null)}>
-                        {l.bbox && <button className="redo" title="Read this line again with another engine"
-                                           onClick={() => setArea({ box: l.bbox!, engine, busy: false, lines: null })}>↻</button>}
-                        {l.confidence != null && <span className="conf">{Math.round(l.confidence * 100)}%</span>}
-                        {l.label && l.label !== "Text" && <span className="tag">{l.label}</span>}
-                        <LineText text={l.text} />
+                      <div key={i} id={`ln-${i}`} className={`ln ${hot === i ? "hot" : ""} ${isLow(l) ? "low" : ""} ${l.edited ? "edited" : ""}`}
+                           onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(null)}
+                           onDoubleClick={() => editing !== i && startEdit(i)}>
+                        {editing === i ? (
+                          <textarea className="ln-edit" autoFocus dir="auto" value={draft} rows={Math.min(12, draft.split("\n").length + 1)}
+                                    onChange={(e) => setDraft(e.target.value)} onBlur={saveEdit}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveEdit(); }
+                                      if (e.key === "Escape") setEditing(null);
+                                    }} />
+                        ) : (
+                          <>
+                            {l.bbox && <button className="redo" title="Read this line again with another engine"
+                                               onClick={() => setArea({ box: l.bbox!, engine, busy: false, lines: null })}>↻</button>}
+                            <button className="redo" title="Edit this line (or double-click it)" onClick={() => startEdit(i)}>✎</button>
+                            {l.confidence != null && <span className="conf">{Math.round(l.confidence * 100)}%</span>}
+                            {l.edited && <span className="conf">edited</span>}
+                            {l.label && l.label !== "Text" && <span className="tag">{l.label}</span>}
+                            <LineText text={l.text} />
+                          </>
+                        )}
                       </div>
                     ))}
                   </div>

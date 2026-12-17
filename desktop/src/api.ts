@@ -1,7 +1,7 @@
 // Client for Hibr's local REST API (hibr serve) plus the few native calls the Tauri shell offers.
 
 export type BBox = [number, number, number, number];
-export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null }
+export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null; edited?: boolean }
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean }
@@ -68,6 +68,9 @@ export const api = {
   ocrRegion: (file: Blob, name: string, o: { engine: string; langs: string; page: number; box: BBox }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, {
       engine: o.engine, langs: o.langs, pages: String(o.page), region: o.box.map((v) => v.toFixed(1)).join(","), format: "json" }) }),
+  /** Searchable PDF whose text layer is this result as it is now (edits and replaced areas included). */
+  pdfFromResult: (file: Blob, name: string, result: OcrResult) =>
+    call<Blob>("/api/pdf", { method: "POST", body: form(file, name, { result: JSON.stringify({ engine: result.engine, languages: result.languages, pages: result.pages }) }) }),
   ocrPdf: (file: Blob, name: string, o: { engine: string; langs: string }) =>
     call<Blob>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "pdf" }) }),
   compare: (file: Blob, name: string, engines: string[], langs: string) =>

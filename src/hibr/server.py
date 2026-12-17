@@ -29,7 +29,7 @@ from pydantic import BaseModel
 from . import __version__, config
 from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, UnsupportedLanguage
 from .inputs import load_pages
-from .result import Result
+from .result import Line, Page, Result
 from .ocr import OCR, list_engines
 
 DEFAULT_HOST, DEFAULT_PORT = "127.0.0.1", 8765
@@ -289,6 +289,32 @@ async def ocr(file: UploadFile = File(...),
         raise HTTPException(422, "format must be json, text, md or pdf")
     return {**result.to_dict(), "text": result.text, "markdown": result.to_markdown(), "seconds": result.seconds,
             "auto_reason": reader.auto_reason}
+
+
+@app.post("/api/pdf")
+async def pdf_from_result(file: UploadFile = File(...), result: str = Form(...)):
+    """A searchable PDF from a result you already have (for example after editing lines in the app): the text
+    layer is your text, the pages are the uploaded file. Nothing is read again."""
+    data = await _upload_bytes(file)
+    try:
+        r = json.loads(result)
+        pages = [Page(index=int(p["index"]), width=int(p["width"]), height=int(p["height"]),
+                      lines=[Line(text=str(l.get("text", "")), bbox=tuple(l["bbox"]) if l.get("bbox") else None,
+                                  confidence=l.get("confidence"), label=l.get("label")) for l in p.get("lines", [])])
+                 for p in r["pages"]]
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(422, f"result is not a Hibr result: {e}")
+    try:
+        from .pdf import searchable_pdf
+
+        images = load_pages(data, [p.index for p in pages])
+        body = searchable_pdf(Result(engine=str(r.get("engine", "")), languages=list(r.get("languages", [])),
+                                     pages=pages), images)
+    except Exception as e:
+        raise _http_error(e)
+    stem = (file.filename or "document").rsplit(".", 1)[0]
+    return Response(body, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{stem}.ocr.pdf"'})
 
 
 @app.post("/api/preview")
