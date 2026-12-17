@@ -68,15 +68,20 @@ fn find_hibr() -> Option<String> {
             }
         }
     }
+    // Apps opened from the macOS Dock or a Linux menu do not get the shell's PATH, so also look where
+    // pip, pipx, Homebrew and conda usually put the command.
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
     let sub = if cfg!(windows) { "Scripts" } else { "bin" };
-    for base in ["miniconda3", "anaconda3", "miniforge3"] {
-        let candidate = home.join(base).join("envs").join("ocrhub").join(sub).join(exe);
-        if candidate.exists() {
-            return Some(candidate.to_string_lossy().into_owned());
-        }
+    let mut candidates = vec![home.join(".local").join("bin").join(exe)];
+    if !cfg!(windows) {
+        candidates.push(PathBuf::from("/opt/homebrew/bin").join(exe));
+        candidates.push(PathBuf::from("/usr/local/bin").join(exe));
     }
-    None
+    for base in ["miniconda3", "anaconda3", "miniforge3"] {
+        candidates.push(home.join(base).join("envs").join("ocrhub").join(sub).join(exe));
+        candidates.push(home.join(base).join(sub).join(exe));
+    }
+    candidates.into_iter().find(|c| c.exists()).map(|c| c.to_string_lossy().into_owned())
 }
 
 #[tauri::command]

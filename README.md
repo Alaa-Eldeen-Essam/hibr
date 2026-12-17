@@ -37,7 +37,24 @@ JSON with boxes, or a **searchable PDF**.
 | ![Compare](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/compare.png) | ![Models](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/models.png) | ![Light theme](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read-light.png) |
 
 The app is a small native window (Tauri, about 9 MB). It starts the Hibr engine (`hibr serve`) in the background
-and stops it when you close the window. Build it from source:
+and stops it when you close the window.
+
+**Install:** first `pip install "hibr[all,server,pdf]"`, then download the app for your system from
+[Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest):
+
+| System | File |
+|---|---|
+| Windows | `Hibr_<version>_x64-setup.exe` (or `.msi`) |
+| macOS (Apple silicon and Intel) | `Hibr_<version>_universal.dmg` |
+| Linux | `.AppImage`, `.deb` or `.rpm` |
+
+The installers are not code-signed yet. On Windows, choose *More info → Run anyway*. On macOS, open the app once
+with right-click → *Open*; if macOS says the app is damaged, run `xattr -cr /Applications/Hibr.app`.
+
+The app looks for the `hibr` command on PATH and in the usual pip, pipx, Homebrew and conda folders; you can also
+set its path in Settings.
+
+Build it from source:
 
 ```bash
 pip install -e ".[all,server,pdf]"     # the engine
