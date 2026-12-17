@@ -75,6 +75,25 @@ def test_mistral_separate_tables_are_put_back(home, monkeypatch):
     assert any(l.text.startswith("| Item | Qty |") for l in lines)
 
 
+def test_mistral_chat_model_reads_json_lines(home, monkeypatch):
+    keys.set_key("mistral", "m-key-1234567890")
+    sent = {}
+
+    def fake_post(url, body, headers, provider):
+        sent.update(url=url, body=body)
+        return {"choices": [{"message": {"content": '{"lines": [{"text": "Nile Paper Co.", "label": "Title", '
+                                                    '"box_2d": [0, 0, 500, 1000]}, {"text": "فاتورة"}]}'}}]}
+
+    monkeypatch.setattr(cloud, "post_json", fake_post)
+    lines = OCR("mistral:mistral-medium-latest", langs="ar,en").read(IMG).pages[0].lines
+    assert sent["url"] == "https://api.mistral.ai/v1/chat/completions"
+    assert sent["body"]["model"] == "mistral-medium-latest"
+    image_part = sent["body"]["messages"][0]["content"][1]
+    assert image_part["type"] == "image_url" and image_part["image_url"].startswith("data:image/png;base64,")
+    assert [(l.text, l.label) for l in lines] == [("Nile Paper Co.", "Title"), ("فاتورة", None)]
+    assert lines[0].bbox is not None
+
+
 def test_gemini_json_with_boxes(home, monkeypatch):
     keys.set_key("gemini", "g-key-1234567890")
     sent = {}

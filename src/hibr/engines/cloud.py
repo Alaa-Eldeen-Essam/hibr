@@ -1,6 +1,8 @@
 """Optional cloud engines with the user's own API key. They upload the page image to the provider.
 
-Never chosen by "auto". Variants pick the provider's model: gemini:gemini-4-carbon, mistral:mistral-ocr-2512.
+Never chosen by "auto". Variants pick the provider's model: gemini:gemini-3-flash-preview, mistral:mistral-ocr-2512.
+Mistral variants that are not OCR models (mistral:mistral-medium-latest, mistral:ministral-8b-latest) read the page
+through the chat API with a vision model, like the Gemini engine.
 """
 from __future__ import annotations
 
@@ -90,16 +92,35 @@ def markdown_to_lines(md: str) -> list[Line]:
 class MistralOCR(CloudEngine):
     name = "mistral"
     provider = "mistral"
-    description = "Mistral OCR (cloud, your API key): Markdown with tables; sends the page to Mistral"
+    description = ("Mistral OCR (cloud, your API key): Markdown with tables; or any Mistral vision chat model "
+                   "with mistral:<model>; sends the page to Mistral")
     licence = "Mistral API terms"
     default_variant = "mistral-ocr-latest"
 
     def read_image(self, image):
+        if "ocr" not in self.variant:
+            return self._chat(image)
         body = {"model": self.variant, "include_image_base64": False,
                 "document": {"type": "image_url", "image_url": f"data:image/png;base64,{_png_b64(image)}"}}
         out = post_json("https://api.mistral.ai/v1/ocr", body, {"Authorization": f"Bearer {self.key}"}, "mistral")
         pages = out.get("pages") or []
         return markdown_to_lines("\n\n".join(_inline_tables(p) for p in pages))
+
+    def _chat(self, image):
+        """Vision chat model (Mistral Medium, Small, Ministral): same prompt and JSON lines as Gemini."""
+        body = {"model": self.variant, "temperature": 0, "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": [
+                    {"type": "text", "text": GEMINI_PROMPT + ' Wrap the array in a JSON object: {"lines": [...]}.'},
+                    {"type": "image_url", "image_url": f"data:image/png;base64,{_png_b64(image)}"}]}]}
+        out = post_json("https://api.mistral.ai/v1/chat/completions", body,
+                        {"Authorization": f"Bearer {self.key}"}, "mistral")
+        choices = out.get("choices") or []
+        if not choices:
+            raise HibrError("mistral returned no answer")
+        content = choices[0].get("message", {}).get("content") or ""
+        if isinstance(content, list):  # content chunks
+            content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
+        return gemini_lines(content, image.width, image.height)
 
 
 def _inline_tables(page: dict) -> str:
@@ -124,13 +145,15 @@ GEMINI_PROMPT = (
 
 
 def gemini_lines(text: str, width: int, height: int) -> list[Line]:
-    """Parse Gemini's JSON reply; fall back to plain lines if it is not valid JSON."""
+    """Parse a JSON lines reply (a list, or {"lines": [...]}); fall back to plain lines if it is not JSON."""
     raw = text.strip()
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
     try:
         items = json.loads(raw)
     except ValueError:
         return [Line(l.strip()) for l in text.splitlines() if l.strip()]
+    if isinstance(items, dict):
+        items = items.get("lines", [])
     lines = []
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict) or not str(it.get("text", "")).strip():

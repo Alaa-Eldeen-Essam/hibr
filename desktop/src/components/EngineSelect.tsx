@@ -6,6 +6,10 @@ const VARIANTS: Record<string, [string, (pulled: Set<string>) => boolean][]> = {
   surya: [["surya:2.5-f16", (p) => p.has("surya:2.5-f16")]],
   paddle: [["paddle:server", (p) => p.has("paddle-server")], ["paddle:fix", (p) => p.has("paddle-fix")],
            ["paddle:v3", (p) => [...p].some((n) => n.startsWith("paddle-v3:"))]],
+  // Cloud models: nothing to pull, so always listed. Any other model works from the CLI/API as gemini:<model>.
+  gemini: [["gemini:gemini-3-flash-preview", () => true], ["gemini:gemini-4-hydrogen", () => true]],
+  mistral: [["mistral:mistral-medium-latest", () => true], ["mistral:mistral-small-latest", () => true],
+            ["mistral:ministral-8b-latest", () => true]],
 };
 
 /** Engines whose Python package is installed, plus any extra model sizes that are pulled. */
@@ -14,7 +18,8 @@ export function engineOptions(engines: EngineInfo[], models: ModelInfo[]) {
   const out: { value: string; label: string }[] = [{ value: "auto", label: "Auto · best for the languages" }];
   for (const e of engines.filter((e) => e.installed)) {
     out.push({ value: e.name, label: e.cloud ? `${e.name} · cloud (uploads the page)` : e.name });
-    for (const [v, ok] of VARIANTS[e.name] ?? []) if (ok(pulled)) out.push({ value: v, label: v });
+    for (const [v, ok] of VARIANTS[e.name] ?? [])
+      if (ok(pulled)) out.push({ value: v, label: e.cloud ? `${v} · cloud` : v });
   }
   return out;
 }

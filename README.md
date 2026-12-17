@@ -109,7 +109,7 @@ print(result.to_json())      # lines with boxes and confidences
 | `rapidocr` | Fastest CPU engine (Chinese + English) | Apache-2.0 |
 | `doctr` | Latin-script documents | Apache-2.0 |
 | `gemini` ☁ | Google Gemini with your API key: lines with boxes and labels (default model `gemini-3.1-flash-lite`, about 5 s a page; any other with `gemini:<model>`) | Gemini API terms |
-| `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`) | Mistral API terms |
+| `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`). Any Mistral vision chat model reads lines with boxes like Gemini: `mistral:mistral-medium-latest`, `mistral:mistral-small-latest`, `mistral:ministral-8b-latest` | Mistral API terms |
 
 ☁ Cloud engines upload the page to the provider and may cost money. Hibr never picks them on its own (`auto` is
 always local); add a key with `hibr key set gemini` or in the app's Settings, or set `GEMINI_API_KEY` /
