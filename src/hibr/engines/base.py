@@ -1,0 +1,56 @@
+"""Engine interface. One subclass per OCR engine; each turns one page image into Lines."""
+from __future__ import annotations
+
+import importlib.util
+from abc import ABC, abstractmethod
+from typing import ClassVar
+
+from PIL import Image
+
+from ..errors import EngineNotInstalled
+from ..result import Line
+
+
+class Engine(ABC):
+    name: ClassVar[str]
+    description: ClassVar[str]
+    #: Python modules the engine needs; checked by `available()`.
+    modules: ClassVar[tuple[str, ...]] = ()
+    #: ISO 639-1 codes the engine can read, or None for "many / model decides".
+    languages: ClassVar[frozenset[str] | None] = None
+    #: True when the engine returns layout labels and reading order itself.
+    layout_aware: ClassVar[bool] = False
+    licence: ClassVar[str] = ""
+
+    def __init__(self, langs: list[str], device: str = "auto"):
+        self.langs = langs
+        self.device = device
+        self.check()
+
+    @classmethod
+    def available(cls) -> bool:
+        return all(importlib.util.find_spec(m) is not None for m in cls.modules)
+
+    @classmethod
+    def supports(cls, lang: str) -> bool:
+        return cls.languages is None or lang in cls.languages
+
+    def check(self) -> None:
+        """Raise EngineNotInstalled / ModelNotInstalled if the engine cannot run."""
+        if not self.available():
+            raise EngineNotInstalled(self.name)
+
+    @abstractmethod
+    def read_image(self, image: Image.Image) -> list[Line]:
+        """OCR one page image. Lines in reading order, bboxes in image pixels."""
+
+    def use_gpu(self) -> bool:
+        if self.device == "cpu":
+            return False
+        if self.device in ("cuda", "gpu"):
+            return True
+        try:
+            import torch
+            return torch.cuda.is_available()
+        except ImportError:
+            return False

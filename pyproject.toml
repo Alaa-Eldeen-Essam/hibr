@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hibr"
+version = "0.1.0.dev0"
+description = "Hibr (حبر): pull, run and compare OCR models locally. Arabic-first, every language."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "Alaa Eldeen Essam" }]
+keywords = ["ocr", "arabic", "document-ai", "tesseract", "paddleocr", "surya", "easyocr"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Natural Language :: Arabic",
+    "Natural Language :: English",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+dependencies = ["pillow>=10", "numpy>=1.24", "pypdfium2>=4"]
+
+[project.optional-dependencies]
+tesseract = ["pytesseract>=0.3.10"]
+paddle = ["paddleocr>=3.0", "paddlepaddle>=3.0"]
+easyocr = ["easyocr>=1.7"]
+rapidocr = ["rapidocr>=3.0", "onnxruntime>=1.17"]
+doctr = ["python-doctr[torch]>=1.0"]
+surya = ["surya-ocr>=0.24", "huggingface_hub>=0.30"]
+nuqta = ["huggingface_hub>=0.30"]
+all = ["hibr[tesseract,paddle,easyocr,rapidocr,doctr,surya,nuqta]"]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/Alaa-Eldeen-Essam/hibr"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hibr"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: runs a real OCR engine"]
