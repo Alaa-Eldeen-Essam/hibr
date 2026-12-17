@@ -18,7 +18,7 @@ any of them through the same API, and compare the results.
 
 ```bash
 # the engine, CLI and API (Python 3.10+); pick the engines you want, or [all]
-pip install "hibr[all,server,pdf] @ git+https://github.com/Alaa-Eldeen-Essam/hibr"
+pip install "hibr[all,server,pdf]"
 hibr pull llama.cpp && hibr pull nuqta      # models download only when you pull them
 hibr run scan.pdf -l ar,en
 ```
