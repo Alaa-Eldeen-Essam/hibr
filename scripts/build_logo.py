@@ -132,7 +132,7 @@ def social_png_html() -> str:
     latin, lw, (l_top, _) = shape("hibr", INTER, 150, tracking=-5)
     arabic, aw, (a_top, _) = shape("حبر", KUFI, 112)
     tag, tw, _ = shape("Pull, run and compare OCR models locally.", INTER, 30)
-    tag2, tw2, _ = shape("Arabic-first. Every language.", INTER, 30)
+    tag2, tw2, _ = shape("Every language. One tool.", INTER, 30)
     icon, gap = 250, 56
     words_w = lw + 40 + 4 + 44 + aw
     x0 = (1280 - (icon + gap + words_w)) / 2

@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Pull, run and compare OCR models locally. Arabic-first, every language.</b></p>
+<p align="center"><b>Pull, run and compare OCR models locally, in every language.</b></p>
 
 > Status: early prototype (Phase 2 of 6). Expect breaking changes.
 
