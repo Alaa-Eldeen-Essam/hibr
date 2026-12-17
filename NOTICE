@@ -1,0 +1,8 @@
+Hibr (حبر)
+Copyright 2026 Alaa Eldeen Essam
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+OCR engines and models used by Hibr are separate projects with their own licences; Hibr downloads models only
+when the user asks (`hibr pull`). Notably, the Surya 2.5 model weights use a modified OpenRAIL-M licence that
+limits some commercial use. Bundled fonts in desktop/src/fonts are under the SIL Open Font License 1.1.

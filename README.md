@@ -14,6 +14,18 @@
 Hibr gives every OCR engine one interface. Install the engines you want, then read images and PDFs with
 any of them through the same API, and compare the results.
 
+## Install
+
+```bash
+# the engine, CLI and API (Python 3.10+); pick the engines you want, or [all]
+pip install "hibr[all,server,pdf] @ git+https://github.com/Alaa-Eldeen-Essam/hibr"
+hibr pull llama.cpp && hibr pull nuqta      # models download only when you pull them
+hibr run scan.pdf -l ar,en
+```
+
+Windows desktop app: download `Hibr_x.y.z_x64-setup.exe` from the Releases page (about 3 MB). It needs the
+engine above; it finds `hibr` on PATH or in a conda env named `ocrhub`, or you set the path in Settings.
+
 ## Desktop app
 
 Drop a scan, photo or PDF; Hibr draws what it found on the page and lists the text next to it. Hover a line to see
@@ -111,6 +123,24 @@ are mostly Arabic, Persian, Hebrew or Urdu are read right to left.
 
 Hibr grew out of the earlier experiments in
 [Tessract_OCR_PDF](https://github.com/Alaa-Eldeen-Essam/Tessract_OCR_PDF).
+
+## Benchmark
+
+Samples from the KITAB-Bench OCR track (Arabic) and FUNSD (English forms), run on one laptop (RTX 3060).
+Character error rate (CER), lower is better; word F1, higher is better. Full tables, times and method:
+[docs/benchmark.md](docs/benchmark.md).
+
+| Engine | Arabic books (CER) | Arabic lines (CER) | Arabic slides (CER) | English forms (word F1) |
+|---|---|---|---|---|
+| `nuqta` | **0.043** | **0.014** | 0.088 | – |
+| `surya` | 0.090 | 0.057 | 0.078 ¹ | 0.759 |
+| `easyocr` | 0.195 | 0.066 | 0.332 | 0.468 |
+| `paddle` | 0.204 | 0.235 | 0.627 | **0.809** |
+| `tesseract` | 0.324 | 0.127 | 0.421 | 0.555 |
+| `rapidocr` | – | – | – | 0.772 |
+| `doctr` | – | – | – | 0.757 |
+
+¹ Without one slide where Surya returned 1,538 characters of repeated text for a one-character line (15.46 with it).
 
 ## Licence
 

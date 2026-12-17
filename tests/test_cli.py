@@ -35,6 +35,8 @@ def test_unknown_model():
 
 
 def test_resolve_names():
+    pytest.importorskip("paddleocr")
+    pytest.importorskip("easyocr")
     assert isinstance(resolve("nuqta:4b"), GGUFPackage)
     assert resolve("tesseract:ar+fr").paths()[1].name == "fra.traineddata"
     assert isinstance(resolve("easyocr:ar,en"), EasyOCRPackage)
@@ -42,6 +44,7 @@ def test_resolve_names():
 
 
 def test_easyocr_model_choice_matches_easyocr():
+    pytest.importorskip("easyocr")
     names = [p.name for p in EasyOCRPackage(["ar", "en"]).paths()]
     assert names == ["craft_mlt_25k.pth", "arabic.pth"]
     assert EasyOCRPackage(["en"]).paths()[1].name == "english_g2.pth"
