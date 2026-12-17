@@ -199,6 +199,43 @@ def delete_model(name: str):
     return {"status": "removed", "name": pkg.name}
 
 
+# ---------------------------------------------------------------- cloud keys
+
+
+class KeyRequest(BaseModel):
+    key: str
+
+
+@app.get("/api/keys")
+def get_keys():
+    """Which cloud keys are set. Keys are only ever returned masked."""
+    from . import keys
+
+    return keys.status()
+
+
+@app.put("/api/keys/{provider}")
+def put_key(provider: str, req: KeyRequest):
+    from . import keys
+
+    if provider not in keys.PROVIDERS:
+        raise HTTPException(404, f"unknown provider {provider}")
+    if not req.key.strip():
+        raise HTTPException(422, "empty key")
+    keys.set_key(provider, req.key)
+    with _pool_lock:  # engines built without a key must be rebuilt
+        for k in [k for k in _pool if k[0].split(":")[0] == provider]:
+            del _pool[k]
+    return {"provider": provider, "masked": keys.mask(req.key.strip())}
+
+
+@app.delete("/api/keys/{provider}")
+def delete_key(provider: str):
+    from . import keys
+
+    return {"removed": keys.remove(provider)}
+
+
 # ---------------------------------------------------------------- OCR
 
 

@@ -41,8 +41,15 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     }
   }
 
+  const cloud = ctx.engines.find((e) => e.name === engine.split(":")[0])?.cloud ?? false;
+
   async function run(file = doc.file, preview = doc.preview) {
     if (!file) return;
+    if (cloud && !sessionStorage.getItem("hibr.cloud-ok")) {
+      const who = engine.startsWith("gemini") ? "Google" : "Mistral";
+      if (!confirm(`${engine} is a cloud engine: the page is uploaded to ${who} and read with your API key (it may cost money). Continue?`)) return;
+      sessionStorage.setItem("hibr.cloud-ok", "1");
+    }
     setBusy(true);
     setError(null);
     try {
@@ -102,6 +109,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
           <input type="checkbox" disabled={!hasLayout} checked={layout && hasLayout} onChange={(e) => setLayout(e.target.checked)} /> Layout
         </label>
         <div className="spacer" />
+        {cloud && <span className="badge accent" title="This engine uploads the page to an online service">cloud · page leaves this computer</span>}
         <button className="btn primary" disabled={!doc.file || busy || !langs.length} onClick={() => run()}>
           {busy ? <span className="spin" /> : <IconPlay />} {doc.result ? "Run again" : "Read text"}
         </button>

@@ -21,6 +21,8 @@ class Engine(ABC):
     #: True when the engine returns layout labels and reading order itself.
     layout_aware: ClassVar[bool] = False
     licence: ClassVar[str] = ""
+    #: True for engines that upload the page to an online service (gemini, mistral).
+    cloud: ClassVar[bool] = False
 
     #: Default model tag for engines with several model sizes (e.g. nuqta:4b).
     default_variant: ClassVar[str | None] = None

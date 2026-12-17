@@ -144,10 +144,12 @@ def engines():
     """Engines and whether their Python package is installed."""
     from .ocr import list_engines
 
-    t = Table("engine", "python pkg", "languages", "licence", "about", box=None, header_style="bold")
+    t = Table("engine", "ready", "languages", "licence", "about", box=None, header_style="bold")
     for e in list_engines():
         langs = e["languages"] if isinstance(e["languages"], str) else ",".join(e["languages"])
-        t.add_row(f"[cyan]{e['name']}[/]", "[green]yes[/]" if e["installed"] else f"[dim]pip install hibr[{e['name']}][/]",
+        missing = f"hibr key set {e['name']}" if e["cloud"] else f"pip install hibr[{e['name']}]"
+        t.add_row(f"[cyan]{e['name']}[/]" + (" [yellow]cloud[/]" if e["cloud"] else ""),
+                  "[green]yes[/]" if e["installed"] else f"[dim]{missing}[/]",
                   langs, e["licence"], e["description"])
     console.print(t)
 
@@ -230,6 +232,44 @@ def compare(file: Path = typer.Argument(..., exists=True),
         except Exception as e:
             t.add_row(f"[cyan]{name}[/]", "-", f"[red]{e}[/]")
     console.print(t)
+
+
+key_app = typer.Typer(help="API keys for the optional cloud engines (gemini, mistral).", no_args_is_help=True)
+app.add_typer(key_app, name="key")
+
+
+@key_app.command("list")
+def key_list():
+    """Which cloud keys are set (masked)."""
+    from . import keys
+
+    t = Table("provider", "key", "from", box=None, header_style="bold")
+    for k in keys.status():
+        t.add_row(k["provider"], k["masked"] or "[dim]not set[/]", k["source"] or f"[dim]get one: {k['get_key_url']}[/]")
+    console.print(t)
+
+
+@key_app.command("set")
+def key_set(provider: str = typer.Argument(..., help="gemini or mistral")):
+    """Save an API key in HIBR_HOME/keys.json (typed without echo)."""
+    from . import keys
+
+    if provider not in keys.PROVIDERS:
+        _fail(f"Unknown provider '{provider}'. Use: {', '.join(keys.PROVIDERS)}")
+    value = typer.prompt(f"{keys.PROVIDERS[provider]['name']} API key", hide_input=True).strip()
+    if not value:
+        _fail("No key given")
+    keys.set_key(provider, value)
+    console.print(f"[green]✓[/] saved {keys.mask(value)} for {provider}. Pages read with this engine are sent to "
+                  f"{keys.PROVIDERS[provider]['name']}.")
+
+
+@key_app.command("rm")
+def key_rm(provider: str):
+    """Delete a saved key (environment variables are not touched)."""
+    from . import keys
+
+    console.print("[green]✓[/] removed" if keys.remove(provider) else f"No saved key for {provider}")
 
 
 @app.command()

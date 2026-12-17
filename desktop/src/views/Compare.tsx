@@ -68,7 +68,7 @@ export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc:
         {options.map((o) => (
           <span key={o.value} className={`chip ${picked.includes(o.value) ? "on" : ""}`}
                 onClick={() => setPicked(picked.includes(o.value) ? picked.filter((p) => p !== o.value) : [...picked, o.value])}>
-            {o.label}
+            {o.label.split(" · ")[0]}{o.label.includes("cloud") && " ☁"}
           </span>
         ))}
         <LangPicker value={langs} onChange={setLangs} />

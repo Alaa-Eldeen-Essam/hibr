@@ -1,10 +1,24 @@
-import { useState } from "react";
-import { inTauri, native } from "../api";
+import { useEffect, useState } from "react";
+import { api, ApiError, inTauri, native, type KeyStatus } from "../api";
 import type { Ctx, Settings as S } from "../App";
 
 export function Settings({ ctx }: { ctx: Ctx }) {
   const [draft, setDraft] = useState<S>(ctx.settings);
   const changed = JSON.stringify(draft) !== JSON.stringify(ctx.settings);
+  const [keys, setKeys] = useState<KeyStatus[]>([]);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const loadKeys = () => api.keys().then(setKeys).catch(() => {});
+  useEffect(() => { if (ctx.server === "ok") loadKeys(); }, [ctx.server]);
+
+  async function saveKey(provider: string) {
+    try {
+      await api.setKey(provider, typed[provider] ?? "");
+      setTyped({ ...typed, [provider]: "" });
+      ctx.toast("Key saved");
+      loadKeys();
+      ctx.refresh();
+    } catch (e) { ctx.toast((e as ApiError).message); }
+  }
 
   return (
     <>
@@ -45,8 +59,31 @@ export function Settings({ ctx }: { ctx: Ctx }) {
           </div>
 
           <div className="panel">
+            <h2>Cloud engines (optional)</h2>
+            <span className="hint">
+              Gemini and Mistral OCR use your own API key. Pages you read with them are uploaded to Google or Mistral and
+              may cost money. Hibr never uses them unless you pick them. Keys are stored in the models folder
+              (keys.json) and only shown masked.
+            </span>
+            {keys.map((k) => (
+              <div key={k.provider} className="field">
+                <label>{k.name}</label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <input className="input" type="password" style={{ flex: 1, minWidth: 220 }}
+                         placeholder={k.set ? `${k.masked} (${k.source?.startsWith("environment") ? "from environment" : "saved"})` : "Paste your API key"}
+                         value={typed[k.provider] ?? ""} onChange={(e) => setTyped({ ...typed, [k.provider]: e.target.value })} />
+                  <button className="btn" disabled={!typed[k.provider]?.trim()} onClick={() => saveKey(k.provider)}>Save</button>
+                  {k.set && !k.source?.startsWith("environment") &&
+                    <button className="btn ghost danger" onClick={async () => { await api.removeKey(k.provider); loadKeys(); ctx.refresh(); }}>Remove</button>}
+                </div>
+                {!k.set && <span className="hint">Get a key: <a href={k.get_key_url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)" }}>{k.get_key_url}</a></span>}
+              </div>
+            ))}
+          </div>
+
+          <div className="panel">
             <h2>About</h2>
-            <span className="hint">Hibr (حبر, “ink”) · Apache-2.0 · Engines and models keep their own licences. Everything runs on this computer.</span>
+            <span className="hint">Hibr (حبر, “ink”) · Apache-2.0 · Engines and models keep their own licences. Everything runs on this computer unless you pick a cloud engine.</span>
           </div>
         </div>
       </div>

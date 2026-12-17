@@ -84,6 +84,12 @@ def read(source: Source, engine: str = "auto", langs="en", **kw) -> Result:
 
 
 def list_engines() -> list[dict]:
-    return [{"name": n, "installed": c.available(), "description": c.description, "licence": c.licence,
-             "languages": sorted(c.languages) if c.languages else "many", "layout": c.layout_aware}
-            for n, c in ENGINES.items()]
+    from . import keys
+
+    out = []
+    for n, c in ENGINES.items():
+        ready = c.available() and (not c.cloud or bool(keys.get(c.provider)[0]))
+        out.append({"name": n, "installed": ready, "description": c.description, "licence": c.licence,
+                    "languages": sorted(c.languages) if c.languages else "many", "layout": c.layout_aware,
+                    "cloud": c.cloud})
+    return out

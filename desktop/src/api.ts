@@ -4,7 +4,8 @@ export type BBox = [number, number, number, number];
 export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null }
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number }
-export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean }
+export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean }
+export interface KeyStatus { provider: string; name: string; set: boolean; masked: string | null; source: string | null; get_key_url: string }
 export interface ModelInfo { name: string; engine: string; size: number; licence: string }
 export interface CatalogItem { name: string; description: string; size: string }
 export interface PlanFile { file: string; size: number | null; installed: boolean; source: string }
@@ -54,6 +55,10 @@ export const api = {
   engines: () => call<EngineInfo[]>("/api/engines"),
   models: () => call<ModelInfo[]>("/api/models"),
   catalog: () => call<CatalogItem[]>("/api/catalog"),
+  keys: () => call<KeyStatus[]>("/api/keys"),
+  setKey: (provider: string, key: string) => call<{ masked: string }>(`/api/keys/${provider}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) }),
+  removeKey: (provider: string) => call<{ removed: boolean }>(`/api/keys/${provider}`, { method: "DELETE" }),
   plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
   remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),
   preview: (file: Blob, name: string) => call<Preview>("/api/preview", { method: "POST", body: form(file, name, {}) }),

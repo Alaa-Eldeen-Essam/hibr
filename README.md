@@ -96,6 +96,12 @@ print(result.to_json())      # lines with boxes and confidences
 | `tesseract` | 100+ languages, fastest | Apache-2.0 |
 | `rapidocr` | Fastest CPU engine (Chinese + English) | Apache-2.0 |
 | `doctr` | Latin-script documents | Apache-2.0 |
+| `gemini` ☁ | Google Gemini with your API key: lines with boxes and labels (default model `gemini-4-hydrogen`, any other with `gemini:<model>`) | Gemini API terms |
+| `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`) | Mistral API terms |
+
+☁ Cloud engines upload the page to the provider and may cost money. Hibr never picks them on its own (`auto` is
+always local); add a key with `hibr key set gemini` or in the app's Settings, or set `GEMINI_API_KEY` /
+`MISTRAL_API_KEY`.
 
 Models are stored in `HIBR_HOME` (default `~/.hibr`).
 

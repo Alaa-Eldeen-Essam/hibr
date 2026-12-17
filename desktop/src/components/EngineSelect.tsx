@@ -13,7 +13,7 @@ export function engineOptions(engines: EngineInfo[], models: ModelInfo[]) {
   const pulled = new Set(models.map((m) => m.name));
   const out: { value: string; label: string }[] = [{ value: "auto", label: "Auto · best for the languages" }];
   for (const e of engines.filter((e) => e.installed)) {
-    out.push({ value: e.name, label: e.name });
+    out.push({ value: e.name, label: e.cloud ? `${e.name} · cloud (uploads the page)` : e.name });
     for (const [v, ok] of VARIANTS[e.name] ?? []) if (ok(pulled)) out.push({ value: v, label: v });
   }
   return out;
