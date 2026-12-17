@@ -1,0 +1,67 @@
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from hibr.cli import app
+from hibr.registry.catalog import EasyOCRPackage, GGUFPackage, PaddlePackage, TesseractPackage, resolve
+from hibr.registry.download import FileSpec, fetch
+
+runner = CliRunner()
+
+
+def test_catalog_lists_models():
+    out = runner.invoke(app, ["catalog"]).output
+    assert "nuqta:4b" in out and "tesseract:<langs>" in out
+
+
+def test_list_empty_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HIBR_HOME", str(tmp_path))
+    out = runner.invoke(app, ["list"]).output
+    assert "No models" in out
+
+
+def test_run_without_model_says_how_to_pull(tmp_path, monkeypatch):
+    monkeypatch.setenv("HIBR_HOME", str(tmp_path))
+    img = Path(__file__).parent / "data" / "invoice_ar_en.png"
+    res = runner.invoke(app, ["run", str(img), "-m", "nuqta", "-l", "ar"])
+    assert res.exit_code == 1
+    assert "hibr pull nuqta" in res.output
+
+
+def test_unknown_model():
+    res = runner.invoke(app, ["pull", "nonsense"])
+    assert res.exit_code == 1 and "Unknown model" in res.output
+
+
+def test_resolve_names():
+    assert isinstance(resolve("nuqta:4b"), GGUFPackage)
+    assert resolve("tesseract:ar+fr").paths()[1].name == "fra.traineddata"
+    assert isinstance(resolve("easyocr:ar,en"), EasyOCRPackage)
+    assert resolve("paddle:ar").models[1] == "arabic_PP-OCRv5_mobile_rec"
+
+
+def test_easyocr_model_choice_matches_easyocr():
+    names = [p.name for p in EasyOCRPackage(["ar", "en"]).paths()]
+    assert names == ["craft_mlt_25k.pth", "arabic.pth"]
+    assert EasyOCRPackage(["en"]).paths()[1].name == "english_g2.pth"
+
+
+def test_fetch_reuses_local_copy_and_verifies(tmp_path):
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"hibr" * 1000)
+    import hashlib
+
+    spec = FileSpec(tmp_path / "out" / "model.bin", "http://invalid.example/never-used", size=4000,
+                    sha256=hashlib.sha256(src.read_bytes()).hexdigest(), local_sources=[src])
+    assert fetch(spec) in ("linked", "copied")
+    assert fetch(spec) == "present"
+
+
+def test_fetch_rejects_bad_checksum(tmp_path):
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"x" * 10)
+    spec = FileSpec(tmp_path / "out.bin", "http://invalid.example/", size=10, sha256="0" * 64, local_sources=[src])
+    with pytest.raises(IOError):
+        fetch(spec)
+    assert not spec.dest.exists()

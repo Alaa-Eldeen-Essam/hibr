@@ -17,7 +17,10 @@ classifiers = [
     "Natural Language :: English",
     "Topic :: Scientific/Engineering :: Image Recognition",
 ]
-dependencies = ["pillow>=10", "numpy>=1.24", "pypdfium2>=4"]
+dependencies = ["pillow>=10", "numpy>=1.24", "pypdfium2>=4", "typer>=0.12", "rich>=13"]
+
+[project.scripts]
+hibr = "hibr.cli:main"
 
 [project.optional-dependencies]
 tesseract = ["pytesseract>=0.3.10"]
@@ -25,8 +28,8 @@ paddle = ["paddleocr>=3.0", "paddlepaddle>=3.0"]
 easyocr = ["easyocr>=1.7"]
 rapidocr = ["rapidocr>=3.0", "onnxruntime>=1.17"]
 doctr = ["python-doctr[torch]>=1.0"]
-surya = ["surya-ocr>=0.24", "huggingface_hub>=0.30"]
-nuqta = ["huggingface_hub>=0.30"]
+surya = ["surya-ocr>=0.24"]
+nuqta = []
 all = ["hibr[tesseract,paddle,easyocr,rapidocr,doctr,surya,nuqta]"]
 dev = ["pytest>=8"]
 

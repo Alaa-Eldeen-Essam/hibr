@@ -1,0 +1,426 @@
+"""Everything `hibr pull` can fetch. A package knows its files offline (paths) and online (sizes, hashes, URLs).
+
+Names:  surya | nuqta[:0.8b|:0.8b-q8|:4b] | llama.cpp | doctr
+        tesseract:<lang>[+<lang>]  easyocr:<lang>[,<lang>]  paddle:<lang>     (ISO 639-1 codes)
+"""
+from __future__ import annotations
+
+import glob
+import os
+import platform
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from .. import config
+from ..errors import HibrError
+from ..languages import TESSERACT, normalize
+from .download import FileSpec, head_size, http_json
+
+
+class Package:
+    name: str
+    engine: str
+    description: str
+    licence: str = ""
+
+    def paths(self) -> list[Path]:
+        """Files that must exist for the package to count as installed (offline)."""
+        raise NotImplementedError
+
+    def specs(self) -> list[FileSpec]:
+        """Full download plan (may use the network for sizes and hashes)."""
+        raise NotImplementedError
+
+    def installed(self) -> bool:
+        return all(p.exists() for p in self.paths())
+
+    def disk_size(self) -> int:
+        return sum(p.stat().st_size for p in self.paths() if p.exists())
+
+    def post_install(self) -> None:
+        pass
+
+    def remove(self) -> None:
+        for p in self.paths():
+            if p.exists():
+                p.unlink()
+
+
+# ------------------------------------------------------------------ GGUF vision models (Hugging Face)
+
+
+@dataclass(frozen=True)
+class GGUFSpec:
+    repo: str
+    model_file: str
+    mmproj_file: str
+    alias: str
+    extra_args: tuple[str, ...] = ()
+
+
+GGUF = {
+    "surya": GGUFSpec("datalab-to/surya-ocr-2.5-gguf", "surya-2.5-Q8_0.gguf", "surya-2.5-mmproj.gguf",
+                      "datalab-to/surya-ocr-2.5", ("--special",)),
+    "surya:2.5-f16": GGUFSpec("datalab-to/surya-ocr-2.5-gguf", "surya-2.5.gguf", "surya-2.5-mmproj.gguf",
+                              "datalab-to/surya-ocr-2.5", ("--special",)),
+    "nuqta": GGUFSpec("SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF", "nuqta-ocr-0.8b-Q4_K_M.gguf",
+                      "nuqta-ocr-0.8b-mmproj-f16.gguf", "nuqta", ("--jinja", "--reasoning-budget", "0")),
+    "nuqta:0.8b-q8": GGUFSpec("SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF", "nuqta-ocr-0.8b-Q8_0.gguf",
+                              "nuqta-ocr-0.8b-mmproj-f16.gguf", "nuqta", ("--jinja", "--reasoning-budget", "0")),
+    "nuqta:4b": GGUFSpec("SalahALHaismawi/Nuqta-Arabic-OCR-4B-GGUF", "nuqta-ocr-4b-Q4_K_M.gguf",
+                         "nuqta-ocr-4b-mmproj-f16.gguf", "nuqta", ("--jinja", "--reasoning-budget", "0")),
+}
+GGUF["surya:2.5-q8"] = GGUF["surya"]
+GGUF["nuqta:0.8b"] = GGUF["nuqta"]
+
+GGUF_INFO = {
+    "surya": ("Surya 2.5: layout + reading order + text, 90+ languages",
+              "weights: modified OpenRAIL-M (limits some commercial use)"),
+    "nuqta": ("Nuqta Arabic OCR: best published Arabic accuracy", "Apache-2.0"),
+}
+
+
+class GGUFPackage(Package):
+    def __init__(self, name: str):
+        self.name, self.spec = name, GGUF[name]
+        self.engine = name.split(":")[0]
+        self.description, self.licence = GGUF_INFO[self.engine]
+        self.dir = config.home() / "gguf" / self.spec.repo.split("/")[1]
+
+    def paths(self):
+        return [self.dir / self.spec.model_file, self.dir / self.spec.mmproj_file]
+
+    def specs(self):
+        tree = {f["path"]: f for f in http_json(f"https://huggingface.co/api/models/{self.spec.repo}/tree/main")}
+        out = []
+        for path in self.paths():
+            info = tree[path.name]
+            cached = glob.glob(str(config.hf_cache() / f"models--{self.spec.repo.replace('/', '--')}"
+                                   / "snapshots" / "*" / path.name))
+            out.append(FileSpec(path, f"https://huggingface.co/{self.spec.repo}/resolve/main/{path.name}",
+                                size=info.get("size"), sha256=(info.get("lfs") or {}).get("oid"),
+                                local_sources=[Path(os.path.realpath(c)) for c in cached]))
+        return out
+
+    def remove(self):
+        # The mmproj file can be shared by two quantisations of the same model: keep it if a sibling uses it.
+        siblings = [n for n, s in GGUF.items() if s.repo == self.spec.repo and s.model_file != self.spec.model_file
+                    and (self.dir / s.model_file).exists()]
+        (self.dir / self.spec.model_file).unlink(missing_ok=True)
+        if not siblings:
+            (self.dir / self.spec.mmproj_file).unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ llama.cpp runtime (GitHub releases)
+
+
+class LlamaCppPackage(Package):
+    name = engine = "llama.cpp"
+    description = "llama.cpp server: runs the GGUF vision models (Surya, Nuqta) on GPU (Vulkan/Metal) or CPU"
+    licence = "MIT"
+
+    def __init__(self):
+        self.dir = config.home() / "llama.cpp"
+
+    def paths(self):
+        return [self.dir / ("llama-server.exe" if os.name == "nt" else "llama-server")]
+
+    def _asset_suffix(self) -> str:
+        system, machine = platform.system(), platform.machine().lower()
+        arm = machine in ("arm64", "aarch64")
+        if system == "Windows":
+            return "bin-win-vulkan-arm64.zip" if arm else "bin-win-vulkan-x64.zip"
+        if system == "Darwin":
+            return "bin-macos-arm64.tar.gz" if arm else "bin-macos-x64.tar.gz"
+        return "bin-ubuntu-vulkan-arm64.tar.gz" if arm else "bin-ubuntu-vulkan-x64.tar.gz"
+
+    def specs(self):
+        release = http_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")
+        suffix = self._asset_suffix()
+        asset = next((a for a in release["assets"] if a["name"].endswith(suffix)), None)
+        if asset is None:
+            raise HibrError(f"No llama.cpp build '{suffix}' in release {release['tag_name']}")
+        digest = (asset.get("digest") or "").removeprefix("sha256:") or None
+        self._tag = release["tag_name"]
+        return [FileSpec(self.dir / "_download" / asset["name"], asset["browser_download_url"],
+                         size=asset["size"], sha256=digest)]
+
+    def post_install(self):
+        archive = next((self.dir / "_download").iterdir())
+        shutil.unpack_archive(str(archive), str(self.dir))
+        found = next(self.dir.rglob(self.paths()[0].name))
+        if found.parent != self.dir:  # tarballs keep a build/bin folder: flatten it
+            for item in found.parent.iterdir():
+                shutil.move(str(item), str(self.dir / item.name))
+        shutil.rmtree(self.dir / "_download")
+        (self.dir / "VERSION").write_text(getattr(self, "_tag", "unknown"))
+
+    def disk_size(self):
+        return sum(p.stat().st_size for p in self.dir.rglob("*") if p.is_file()) if self.dir.exists() else 0
+
+    def remove(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ Tesseract language data (GitHub)
+
+
+class TesseractPackage(Package):
+    engine = "tesseract"
+    licence = "Apache-2.0"
+
+    def __init__(self, langs: list[str]):
+        self.codes = [TESSERACT.get(l, l) for l in langs]
+        self.name = "tesseract:" + "+".join(langs)
+        self.description = f"Tesseract language data: {', '.join(self.codes)} (tessdata, standard models)"
+        self.dir = config.home() / "tesseract" / "tessdata"
+
+    def paths(self):
+        return [self.dir / f"{c}.traineddata" for c in self.codes]
+
+    def specs(self):
+        system = Path(config.tesseract_binary() or "").parent / "tessdata"
+        out = []
+        for path in self.paths():
+            meta = http_json(f"https://api.github.com/repos/tesseract-ocr/tessdata/contents/{path.name}")
+            out.append(FileSpec(path, meta["download_url"], size=meta["size"],
+                                local_sources=[system / path.name]))
+        return out
+
+
+# ------------------------------------------------------------------ EasyOCR (GitHub releases)
+
+
+EASYOCR_CODES = {"zh": "ch_sim", "zh-tw": "ch_tra", "sr": "rs_cyrillic"}
+
+
+def easyocr_model_keys(langs: list[str]) -> list[tuple[str, str]]:
+    """Mirror of easyocr.Reader's own choice: [(group, model_key)] for the detector and recogniser."""
+    from easyocr import config as ec
+
+    lang_list = [EASYOCR_CODES.get(l, l) for l in langs]
+    order = [("th", "gen1", "thai_g1"), ("ch_tra", "gen1", "zh_tra_g1"), ("ch_sim", "gen2", "zh_sim_g2"),
+             ("ja", "gen2", "japanese_g2"), ("ko", "gen2", "korean_g2"), ("ta", "gen1", "tamil_g1"),
+             ("te", "gen2", "telugu_g2"), ("kn", "gen2", "kannada_g2")]
+    if lang_list == ["en"]:
+        rec = ("gen2", "english_g2")
+    else:
+        rec = next(((g, k) for code, g, k in order if code in lang_list), None)
+        if rec is None:
+            groups = [(ec.bengali_lang_list, "gen1", "bengali_g1"), (ec.arabic_lang_list, "gen1", "arabic_g1"),
+                      (ec.devanagari_lang_list, "gen1", "devanagari_g1"), (ec.cyrillic_lang_list, "gen2", "cyrillic_g2")]
+            rec = next(((g, k) for codes, g, k in groups if set(lang_list) & set(codes)), ("gen2", "latin_g2"))
+    unknown = set(lang_list) - set(ec.all_lang_list)
+    if unknown:
+        raise HibrError(f"EasyOCR does not read {sorted(unknown)}")
+    return [("detection", "craft"), rec]
+
+
+class EasyOCRPackage(Package):
+    engine = "easyocr"
+    licence = "Apache-2.0"
+
+    def __init__(self, langs: list[str]):
+        self.langs = langs
+        self.name = "easyocr:" + ",".join(langs)
+        self.dir = config.home() / "easyocr"
+        self.description = "EasyOCR detector + recogniser for " + ", ".join(langs)
+
+    def _models(self):
+        from easyocr import config as ec
+
+        out = []
+        for group, key in easyocr_model_keys(self.langs):
+            m = ec.detection_models[key] if group == "detection" else ec.recognition_models[group][key]
+            out.append(m)
+        return out
+
+    def paths(self):
+        return [self.dir / m["filename"] for m in self._models()]
+
+    def specs(self):
+        return [FileSpec(self.dir / m["filename"], m["url"], size=head_size(m["url"]), md5=m["md5sum"],
+                         unzip_member=m["filename"],
+                         local_sources=[Path.home() / ".EasyOCR" / "model" / m["filename"]])
+                for m in self._models()]
+
+    def remove(self):
+        # The CRAFT detector is shared by every EasyOCR language pack; remove only the recogniser.
+        for p in self.paths()[1:]:
+            p.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ PaddleOCR (Hugging Face: PaddlePaddle/<model>)
+
+
+PADDLE_CODES = {"zh": "ch", "zh-tw": "chinese_cht", "ja": "japan", "ko": "korean"}
+
+
+def paddle_model_names(lang: str) -> tuple[str, str]:
+    from paddleocr._pipelines.ocr import PaddleOCR
+
+    det, rec = PaddleOCR._get_ocr_model_names(None, PADDLE_CODES.get(lang, lang), None)
+    if not det:
+        raise HibrError(f"PaddleOCR has no model for '{lang}'")
+    return det, rec
+
+
+class PaddlePackage(Package):
+    engine = "paddle"
+    licence = "Apache-2.0"
+
+    def __init__(self, langs: list[str]):
+        if len(langs) != 1:
+            raise HibrError("paddle packs hold one language: e.g. `hibr pull paddle:ar`")
+        self.lang = langs[0]
+        self.name = f"paddle:{self.lang}"
+        self.models = paddle_model_names(self.lang)
+        self.description = "PaddleOCR detector + recogniser: " + " + ".join(self.models)
+        self.dir = config.home() / "paddle" / "official_models"
+
+    def _files(self, model: str) -> list[dict]:
+        return [f for f in http_json(f"https://huggingface.co/api/models/PaddlePaddle/{model}/tree/main")
+                if f["type"] == "file" and not f["path"].startswith(".") and f["path"].lower() != "readme.md"]
+
+    def paths(self):
+        # Offline marker: every Paddle model folder holds an inference.yml.
+        return [self.dir / m / "inference.yml" for m in self.models]
+
+    def specs(self):
+        out = []
+        for model in self.models:
+            for f in self._files(model):
+                dest = self.dir / model / f["path"]
+                out.append(FileSpec(dest, f"https://huggingface.co/PaddlePaddle/{model}/resolve/main/{f['path']}",
+                                    size=f.get("size"), sha256=(f.get("lfs") or {}).get("oid"),
+                                    local_sources=[Path.home() / ".paddlex" / "official_models" / model / f["path"]]))
+        return out
+
+    def disk_size(self):
+        return sum(p.stat().st_size for m in self.models for p in (self.dir / m).rglob("*") if p.is_file())
+
+    def remove(self):
+        # Detection models are shared across languages: remove only the recogniser.
+        shutil.rmtree(self.dir / self.models[1], ignore_errors=True)
+
+
+# ------------------------------------------------------------------ docTR (Mindee)
+
+
+class DocTRPackage(Package):
+    name = engine = "doctr"
+    description = "docTR FAST detector + CRNN recogniser (Latin scripts)"
+    licence = "Apache-2.0"
+    FILES = [("fast_base-688a8b34.pt", "https://doctr-static.mindee.com/models?id=v0.8.1/fast_base-688a8b34.pt&src=0"),
+             ("crnn_vgg16_bn-0417f351.pt",
+              "https://doctr-static.mindee.com/models?id=v0.12.0/crnn_vgg16_bn-0417f351.pt&src=0")]
+
+    def __init__(self):
+        self.dir = config.home() / "doctr" / "models"
+
+    def paths(self):
+        return [self.dir / name for name, _ in self.FILES]
+
+    def specs(self):
+        return [FileSpec(self.dir / name, url, size=head_size(url), sha256_prefix=name.rsplit("-", 1)[1][:8],
+                         local_sources=[Path.home() / ".cache" / "doctr" / "models" / name])
+                for name, url in self.FILES]
+
+
+# ------------------------------------------------------------------ lookup
+
+
+def resolve(name: str) -> Package:
+    name = name.strip().lower()
+    base, _, tag = name.partition(":")
+    if name in GGUF:
+        return GGUFPackage(name)
+    if base in ("llama.cpp", "llamacpp", "llama"):
+        return LlamaCppPackage()
+    if base == "doctr":
+        return DocTRPackage()
+    if base in ("tesseract", "easyocr", "paddle"):
+        if not tag:
+            raise HibrError(f"Name a language: e.g. `hibr pull {base}:ar`")
+        langs = normalize(tag.replace("+", ","))
+        return {"tesseract": TesseractPackage, "easyocr": EasyOCRPackage, "paddle": PaddlePackage}[base](langs)
+    raise HibrError(f"Unknown model '{name}'. See `hibr catalog`.")
+
+
+CATALOG = [
+    ("surya", "Surya 2.5 Q8 (layout + text, 90+ languages)", "~0.84 GB"),
+    ("surya:2.5-f16", "Surya 2.5 full precision", "~1.39 GB"),
+    ("nuqta", "Nuqta Arabic OCR 0.8B Q4 (alias nuqta:0.8b)", "~0.77 GB"),
+    ("nuqta:0.8b-q8", "Nuqta Arabic OCR 0.8B Q8", "~1.08 GB"),
+    ("nuqta:4b", "Nuqta Arabic OCR 4B Q4 (most accurate, needs ~5 GB VRAM)", "~3.57 GB"),
+    ("llama.cpp", "Runtime for the GGUF models above", "~0.03 GB"),
+    ("paddle:<lang>", "PaddleOCR, 80+ languages, e.g. paddle:ar, paddle:fr", "~0.07-0.2 GB"),
+    ("easyocr:<langs>", "EasyOCR, 80+ languages, mixed scripts, e.g. easyocr:ar,en", "~0.1-0.3 GB"),
+    ("tesseract:<langs>", "Tesseract data, 100+ languages, e.g. tesseract:ar+en", "~1-20 MB each"),
+    ("doctr", "docTR (Latin scripts)", "~0.13 GB"),
+]
+
+
+def installed_packages() -> list[Package]:
+    """Scan HIBR_HOME and return every installed package."""
+    home = config.home()
+    found: list[Package] = []
+    seen_files = set()
+    for name in ("surya", "surya:2.5-f16", "nuqta", "nuqta:0.8b-q8", "nuqta:4b"):
+        pkg = GGUFPackage(name)
+        if pkg.installed() and pkg.paths()[0] not in seen_files:
+            seen_files.add(pkg.paths()[0])
+            found.append(pkg)
+    for pkg in (LlamaCppPackage(), DocTRPackage()):
+        if pkg.installed():
+            found.append(pkg)
+    tess = home / "tesseract" / "tessdata"
+    inv = {v: k for k, v in TESSERACT.items()}
+    if tess.exists():
+        for f in sorted(tess.glob("*.traineddata")):
+            found.append(TesseractPackage([inv.get(f.stem, f.stem)]))
+    paddle_dir = home / "paddle" / "official_models"
+    if paddle_dir.exists():
+        for model in sorted(p.name for p in paddle_dir.iterdir() if p.is_dir() and "_rec" in p.name):
+            lang = _paddle_lang_for(model)
+            if lang:
+                try:
+                    pkg = PaddlePackage([lang])
+                except HibrError:
+                    continue
+                if pkg.installed() and pkg.name not in {p.name for p in found}:
+                    found.append(pkg)
+    easy = home / "easyocr"
+    if easy.exists():
+        from easyocr import config as ec
+
+        files = {p.name for p in easy.glob("*.pth")}
+        for group in ("gen1", "gen2"):
+            for key, m in ec.recognition_models[group].items():
+                if m["filename"] in files and "craft_mlt_25k.pth" in files:
+                    found.append(_easyocr_pack_for(key))
+    return found
+
+
+_PADDLE_REC_LANG = {"arabic": "ar", "eslav": "ru", "cyrillic": "ru", "devanagari": "hi", "korean": "ko",
+                    "japan": "ja", "latin": "fr", "en": "en", "ta": "ta", "te": "te", "th": "th", "el": "el"}
+
+
+def _paddle_lang_for(rec_model: str) -> str | None:
+    prefix = rec_model.split("_PP-OCR")[0]
+    if prefix.startswith("PP-OCR"):
+        return "en"  # PP-OCRv6 multi-language Chinese + English model
+    return _PADDLE_REC_LANG.get(prefix)
+
+
+_EASYOCR_KEY_LANG = {"english_g2": "en", "arabic_g1": "ar", "latin_g2": "fr", "cyrillic_g2": "ru",
+                     "devanagari_g1": "hi", "bengali_g1": "bn", "thai_g1": "th", "zh_tra_g1": "zh-tw",
+                     "zh_sim_g2": "zh", "japanese_g2": "ja", "korean_g2": "ko", "tamil_g1": "ta",
+                     "telugu_g2": "te", "kannada_g2": "kn"}
+
+
+def _easyocr_pack_for(key: str) -> Package:
+    pkg = EasyOCRPackage([_EASYOCR_KEY_LANG.get(key, "en")])
+    pkg.name = f"easyocr:{pkg.langs[0]}"
+    return pkg

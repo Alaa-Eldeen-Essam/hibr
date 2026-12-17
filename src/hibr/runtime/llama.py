@@ -14,40 +14,28 @@ import subprocess
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass
 
 from PIL import Image
 
 from .. import config
 from ..errors import EngineNotInstalled, ModelNotInstalled
+from ..registry.catalog import GGUFPackage
 
 
-@dataclass(frozen=True)
-class GGUFModel:
-    repo: str
-    model_file: str
-    mmproj_file: str
-    alias: str
-    extra_args: tuple[str, ...] = ()
-
-    def paths(self) -> tuple[str, str]:
-        """Local file paths; never downloads (that is `hibr pull`)."""
-        from huggingface_hub import hf_hub_download
-        from huggingface_hub.errors import LocalEntryNotFoundError
-
-        try:
-            return tuple(hf_hub_download(self.repo, f, cache_dir=config.hf_cache(), local_files_only=True)
-                         for f in (self.model_file, self.mmproj_file))
-        except LocalEntryNotFoundError as e:
-            raise ModelNotInstalled(self.alias, self.repo) from e
+def model_paths(pkg: GGUFPackage) -> tuple[str, str]:
+    """Local file paths; never downloads (that is `hibr pull`)."""
+    if not pkg.installed():
+        raise ModelNotInstalled(pkg.name)
+    model, mmproj = pkg.paths()
+    return str(model), str(mmproj)
 
 
 class LlamaServer:
-    def __init__(self, model: GGUFModel, gpu_layers: int = 99, ctx: int = 16384):
+    def __init__(self, model: GGUFPackage, gpu_layers: int = 99, ctx: int = 16384):
         binary = config.llama_server_binary()
         if not binary:
             raise EngineNotInstalled("llama.cpp", "llama-server not found; run `hibr pull llama.cpp`")
-        model_path, mmproj_path = model.paths()
+        model_path, mmproj_path = model_paths(model)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
@@ -55,7 +43,7 @@ class LlamaServer:
         self.model = model
         self.proc = subprocess.Popen(
             [binary, "-m", model_path, "--mmproj", mmproj_path, "-ngl", str(gpu_layers), "-c", str(ctx),
-             "--port", str(self.port), "--alias", model.alias, *model.extra_args],
+             "--port", str(self.port), "--alias", model.spec.alias, *model.spec.extra_args],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._wait_ready()
 
@@ -76,7 +64,7 @@ class LlamaServer:
         buf = io.BytesIO()
         image.save(buf, format="PNG")
         b64 = base64.b64encode(buf.getvalue()).decode()
-        body = {"model": self.model.alias, "temperature": 0, "max_tokens": max_tokens, "messages": [
+        body = {"model": self.model.spec.alias, "temperature": 0, "max_tokens": max_tokens, "messages": [
             {"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
                 {"type": "text", "text": prompt}]}]}
@@ -94,15 +82,15 @@ class LlamaServer:
                 self.proc.kill()
 
 
-_servers: dict[GGUFModel, LlamaServer] = {}
+_servers: dict[str, LlamaServer] = {}
 _lock = threading.Lock()
 
 
-def get_server(model: GGUFModel) -> LlamaServer:
+def get_server(model: GGUFPackage) -> LlamaServer:
     with _lock:
-        srv = _servers.get(model)
+        srv = _servers.get(model.name)
         if srv is None or srv.proc.poll() is not None:
-            srv = _servers[model] = LlamaServer(model)
+            srv = _servers[model.name] = LlamaServer(model)
         return srv
 
 

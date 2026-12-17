@@ -33,6 +33,13 @@ def llama_server_binary() -> str | None:
     return shutil.which("llama-server")
 
 
+def apply_env() -> None:
+    """Point engines that read env vars at Hibr's model folders (unless the user set them already)."""
+    os.environ.setdefault("PADDLE_PDX_CACHE_HOME", str(home() / "paddle"))
+    os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")  # no network probe at import
+    os.environ.setdefault("DOCTR_CACHE_DIR", str(home() / "doctr"))
+
+
 def tesseract_binary() -> str | None:
     found = shutil.which("tesseract")
     if found:

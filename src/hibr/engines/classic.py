@@ -28,16 +28,26 @@ class Tesseract(Engine):
         if not binary:
             raise EngineNotInstalled(self.name, "Install Tesseract 5 (https://github.com/UB-Mannheim/tesseract/wiki)")
         pytesseract.pytesseract.tesseract_cmd = binary
-        installed = set(pytesseract.get_languages(config=""))
         self.lang_arg = to_tesseract(self.langs)
-        missing = [code for code in self.lang_arg.split("+") if code not in installed]
-        if missing:
-            raise ModelNotInstalled(f"tesseract:{'+'.join(missing)}", "Tesseract traineddata")
+        wanted = self.lang_arg.split("+")
+        # Hibr's own tessdata (filled by `hibr pull tesseract:<lang>`) first, then the system install.
+        hibr_dir = config.home() / "tesseract" / "tessdata"
+        system_dir = Path(binary).parent / "tessdata"
+        self.config = ""
+        if all((hibr_dir / f"{c}.traineddata").exists() for c in wanted):
+            # pytesseract splits config with shlex: forward slashes, and quotes only when there is a space.
+            path = hibr_dir.as_posix()
+            self.config = f'--tessdata-dir "{path}"' if " " in path else f"--tessdata-dir {path}"
+        elif not all((system_dir / f"{c}.traineddata").exists() for c in wanted):
+            have = {p.stem for d in (hibr_dir, system_dir) if d.exists() for p in d.glob("*.traineddata")}
+            missing = [c for c in wanted if c not in have]
+            raise ModelNotInstalled("tesseract:" + "+".join(self.langs), f"missing traineddata: {missing}")
 
     def read_image(self, image):
         import pytesseract
 
-        data = pytesseract.image_to_data(image, lang=self.lang_arg, output_type=pytesseract.Output.DICT)
+        data = pytesseract.image_to_data(image, lang=self.lang_arg, config=self.config,
+                                         output_type=pytesseract.Output.DICT)
         rows: dict[tuple, list[int]] = {}
         for i, word in enumerate(data["text"]):
             if word.strip():
@@ -70,6 +80,11 @@ class Paddle(Engine):
         self.lang_arg = self._codes.get(primary, primary)
         if len([l for l in self.langs if l != "en"]) > 1:
             raise UnsupportedLanguage(f"paddle reads one script at a time; got {self.langs}")
+        from ..registry.catalog import PaddlePackage
+
+        pkg = PaddlePackage([primary])
+        if not pkg.installed():
+            raise ModelNotInstalled(pkg.name)
 
     def read_image(self, image):
         if not hasattr(self, "_ocr"):
@@ -102,10 +117,13 @@ class EasyOCR(Engine):
 
         self.model_dir = config.engine_dir("easyocr")
         try:
-            self._reader = easyocr.Reader(self.langs, gpu=self.use_gpu(), verbose=False,
+            from ..registry.catalog import EASYOCR_CODES
+
+            codes = [EASYOCR_CODES.get(l, l) for l in self.langs]
+            self._reader = easyocr.Reader(codes, gpu=self.use_gpu(), verbose=False,
                                           model_storage_directory=str(self.model_dir), download_enabled=False)
         except FileNotFoundError as e:
-            raise ModelNotInstalled(f"easyocr:{','.join(self.langs)}", str(self.model_dir)) from e
+            raise ModelNotInstalled(f"easyocr:{','.join(self.langs)}") from e
         except ValueError as e:  # unknown language or incompatible combination
             raise UnsupportedLanguage(str(e)) from e
 
@@ -152,9 +170,10 @@ class DocTR(Engine):
         bad = [l for l in self.langs if not self.supports(l)]
         if bad:
             raise UnsupportedLanguage(f"doctr's default models read Latin scripts only (got {bad})")
-        cache = Path.home() / ".cache" / "doctr" / "models"
-        if not any(cache.glob("crnn_vgg16_bn-*.pt")) or not any(cache.glob("fast_base-*.pt")):
-            raise ModelNotInstalled("doctr", str(cache))
+        from ..registry.catalog import DocTRPackage
+
+        if not DocTRPackage().installed():
+            raise ModelNotInstalled("doctr")
 
     def read_image(self, image):
         if not hasattr(self, "_model"):

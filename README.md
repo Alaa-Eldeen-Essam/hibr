@@ -2,10 +2,29 @@
 
 **Pull, run and compare OCR models locally. Arabic-first, every language.**
 
-> Status: early prototype (Phase 1 of 6). Expect breaking changes.
+> Status: early prototype (Phase 2 of 6). Expect breaking changes.
 
 Hibr gives every OCR engine one interface. Install the engines you want, then read images and PDFs with
 any of them through the same API, and compare the results.
+
+## Command line
+
+```bash
+hibr catalog                          # what you can pull
+hibr pull nuqta                       # shows every file and its size, then asks
+hibr pull tesseract:ar+fr             # any of 100+ languages
+hibr list                             # installed models
+hibr run invoice.pdf -l ar,en         # best installed engine for the languages
+hibr run scan.png -m surya -f md      # pick the engine and the output format
+hibr compare scan.png -m surya,nuqta,tesseract -l ar,en
+hibr rm nuqta
+```
+
+Hibr never downloads a model silently. `hibr pull` lists the files, sizes and sources first, verifies each file
+after download, and reuses copies that already exist on disk (for example an existing Hugging Face or PaddleX
+cache) instead of downloading them again.
+
+## Python
 
 ```python
 from hibr import OCR
@@ -30,7 +49,7 @@ print(result.to_json())      # lines with boxes and confidences
 | `rapidocr` | Fastest CPU engine (Chinese + English) | Apache-2.0 |
 | `doctr` | Latin-script documents | Apache-2.0 |
 
-Models are stored in `HIBR_HOME` (default `~/.hibr`). Hibr never downloads a model silently.
+Models are stored in `HIBR_HOME` (default `~/.hibr`).
 
 Hibr grew out of the earlier experiments in
 [Tessract_OCR_PDF](https://github.com/Alaa-Eldeen-Essam/Tessract_OCR_PDF).

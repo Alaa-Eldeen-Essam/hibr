@@ -22,9 +22,13 @@ class Engine(ABC):
     layout_aware: ClassVar[bool] = False
     licence: ClassVar[str] = ""
 
-    def __init__(self, langs: list[str], device: str = "auto"):
+    #: Default model tag for engines with several model sizes (e.g. nuqta:4b).
+    default_variant: ClassVar[str | None] = None
+
+    def __init__(self, langs: list[str], device: str = "auto", variant: str | None = None):
         self.langs = langs
         self.device = device
+        self.variant = variant or self.default_variant
         self.check()
 
     @classmethod

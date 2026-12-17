@@ -34,9 +34,10 @@ class OCR:
 
     def _pick(self, name: str, device: str) -> Engine:
         if name != "auto":
-            if name not in ENGINES:
-                raise HibrError(f"Unknown engine '{name}'. Known: {', '.join(ENGINES)}")
-            return ENGINES[name](self.langs, device)
+            base, _, variant = name.partition(":")  # e.g. "nuqta:4b"
+            if base not in ENGINES:
+                raise HibrError(f"Unknown engine '{base}'. Known: {', '.join(ENGINES)}")
+            return ENGINES[base](self.langs, device, variant or None)
         order = AUTO_ORDER["ar"] if "ar" in self.langs else AUTO_ORDER["default"]
         errors = []
         for candidate in order:

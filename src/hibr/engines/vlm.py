@@ -7,17 +7,21 @@ import re
 
 from ..layout import poly_to_bbox
 from ..result import Line
-from ..runtime.llama import GGUFModel, get_server
+from ..errors import HibrError
+from ..registry.catalog import GGUF, GGUFPackage
+from ..runtime.llama import get_server
 from .base import Engine
 
-SURYA_MODEL = GGUFModel(
-    repo="datalab-to/surya-ocr-2.5-gguf", model_file="surya-2.5-Q8_0.gguf",
-    mmproj_file="surya-2.5-mmproj.gguf", alias="datalab-to/surya-ocr-2.5", extra_args=("--special",))
 
-NUQTA_MODEL = GGUFModel(
-    repo="SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF", model_file="nuqta-ocr-0.8b-Q4_K_M.gguf",
-    mmproj_file="nuqta-ocr-0.8b-mmproj-f16.gguf", alias="nuqta-0.8b",
-    extra_args=("--jinja", "--reasoning-budget", "0"))
+def _package(engine: Engine) -> GGUFPackage:
+    name = engine.name if not engine.variant else f"{engine.name}:{engine.variant}"
+    if name not in GGUF:
+        raise HibrError(f"Unknown model '{name}'. Known: {', '.join(n for n in GGUF if n.startswith(engine.name))}")
+    pkg = GGUFPackage(name)
+    if not pkg.installed():
+        from ..errors import ModelNotInstalled
+        raise ModelNotInstalled(name)
+    return pkg
 
 _TAG = re.compile(r"<[^>]+>")
 _BREAK = re.compile(r"<br\s*/?>|</(p|li|tr|h\d|div)>", re.I)
@@ -31,16 +35,16 @@ def html_to_text(fragment: str) -> str:
 class Surya(Engine):
     name = "surya"
     description = "Surya 2.5 (Datalab): layout + reading order + text in one model, 90+ languages"
-    modules = ("surya", "huggingface_hub")
+    modules = ("surya",)
     layout_aware = True
     licence = "weights: modified OpenRAIL-M (limits some commercial use); code: Apache-2.0"
 
     def check(self):
         super().check()
-        SURYA_MODEL.paths()  # raises ModelNotInstalled
+        self.package = _package(self)
 
     def read_image(self, image):
-        srv = get_server(SURYA_MODEL)
+        srv = get_server(self.package)
         # Surya reads its settings at import time, so point it at Hibr's server before the first import.
         os.environ.update(SURYA_INFERENCE_BACKEND="llamacpp", SURYA_INFERENCE_URL=f"{srv.url}/v1",
                           SURYA_INFERENCE_AUTOSTART="0")
@@ -67,7 +71,7 @@ class Surya(Engine):
 class Nuqta(Engine):
     name = "nuqta"
     description = "Nuqta Arabic OCR 0.8B: best published Arabic accuracy, keeps visible tashkeel"
-    modules = ("huggingface_hub",)
+    modules = ()
     languages = frozenset({"ar", "en"})
     licence = "Apache-2.0"
     prompt = ("Transcribe the Arabic text in this image exactly as written. "
@@ -75,8 +79,8 @@ class Nuqta(Engine):
 
     def check(self):
         super().check()
-        NUQTA_MODEL.paths()
+        self.package = _package(self)
 
     def read_image(self, image):
-        text = get_server(NUQTA_MODEL).chat(image, self.prompt)
+        text = get_server(self.package).chat(image, self.prompt)
         return [Line(l.strip()) for l in text.splitlines() if l.strip()]
