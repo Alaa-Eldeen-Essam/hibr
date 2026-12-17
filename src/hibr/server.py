@@ -29,6 +29,7 @@ from pydantic import BaseModel
 from . import __version__, config
 from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, UnsupportedLanguage
 from .inputs import load_pages
+from .result import Result
 from .ocr import OCR, list_engines
 
 DEFAULT_HOST, DEFAULT_PORT = "127.0.0.1", 8765
@@ -248,15 +249,28 @@ async def ocr(file: UploadFile = File(...),
               refine_numbers: bool = Form(False),
               fix_digits: bool = Form(True),
               layout: bool = Form(False),
-              device: str = Form("auto")):
-    """OCR an image or PDF. format: json (text + markdown + lines with boxes) | text | md | pdf (searchable)."""
+              device: str = Form("auto"),
+              raw: bool = Form(False),
+              region: Optional[str] = Form(None)):
+    """OCR an image or PDF. format: json (text + markdown + lines with boxes) | text | md | pdf (searchable).
+    raw: also return each provider's own response in pages[].raw (cloud and server engines).
+    region: "x1,y1,x2,y2" in page pixels (as in the boxes) to re-read one area of one page (pages=N)."""
     data = await _upload_bytes(file)
     try:
         images = load_pages(data, _pages(pages))
         reader, lock = _engine(engine, langs, device)
         with lock:
             reader.refine_numbers, reader.fix_digits, reader.layout = refine_numbers, fix_digits, layout
-            result = reader.read_images(images)
+            reader.keep_raw = raw
+            if region:
+                box = [float(v) for v in region.split(",")]
+                if len(box) != 4 or len(images) != 1:
+                    raise HTTPException(422, "region needs x1,y1,x2,y2 and exactly one page (pages=N)")
+                page = reader.read_region(images[0], box)
+                page.index = (_pages(pages) or [0])[0]
+                result = Result(engine=reader.name, languages=reader.langs, pages=[page])
+            else:
+                result = reader.read_images(images)
         if format == "pdf":
             from .pdf import searchable_pdf
 
@@ -273,7 +287,8 @@ async def ocr(file: UploadFile = File(...),
         return Response(result.to_markdown(), media_type="text/markdown; charset=utf-8")
     if format != "json":
         raise HTTPException(422, "format must be json, text, md or pdf")
-    return {**result.to_dict(), "text": result.text, "markdown": result.to_markdown(), "seconds": result.seconds}
+    return {**result.to_dict(), "text": result.text, "markdown": result.to_markdown(), "seconds": result.seconds,
+            "auto_reason": reader.auto_reason}
 
 
 @app.post("/api/preview")

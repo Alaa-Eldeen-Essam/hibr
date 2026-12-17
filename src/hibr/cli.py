@@ -173,7 +173,8 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         pages: Optional[str] = typer.Option(None, "--pages", "-p", help="PDF pages, e.g. 1-3,5"),
         refine_numbers: bool = typer.Option(False, "--refine-numbers", help="Re-read lines with numbers (slower)"),
         layout: bool = typer.Option(False, "--layout", help="Label lines and fix reading order (needs paddle-layout)"),
-        device: str = typer.Option("auto", "--device", help="auto | cpu | cuda")):
+        device: str = typer.Option("auto", "--device", help="auto | cpu | cuda"),
+        raw: bool = typer.Option(False, "--raw", help="With -f json: keep each provider's own response")):
     """OCR an image or PDF."""
     from .errors import HibrError
     from .ocr import OCR
@@ -182,7 +183,9 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         _fail("--format pdf needs --out file.pdf")
     try:
         with err.status("Loading engine ..."):
-            ocr = OCR(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device)
+            ocr = OCR(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device, keep_raw=raw)
+        if ocr.auto_reason:
+            err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
         with err.status(f"Reading with {ocr.name} ..."):
             from .inputs import load_pages
 
@@ -212,6 +215,74 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
     else:
         console.print(text, markup=False)
     err.print(f"[dim]{ocr.name} · {len(result.pages)} page(s) · {result.seconds:.1f}s[/]")
+
+
+OUT_SUFFIX = {"md": ".md", "text": ".txt", "json": ".json", "pdf": ".ocr.pdf"}
+INPUTS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
+
+
+@app.command()
+def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help="Folder of images and PDFs"),
+          out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output folder (default: <folder>/hibr-out)"),
+          model: str = typer.Option("auto", "--model", "-m", help="Engine, e.g. surya, nuqta, gemini"),
+          lang: str = typer.Option("en", "--lang", "-l", help="Languages, e.g. ar,en"),
+          fmt: str = typer.Option("md", "--format", "-f", help="md | text | json | pdf (searchable)"),
+          recursive: bool = typer.Option(False, "--recursive", "-r", help="Include sub-folders"),
+          overwrite: bool = typer.Option(False, "--overwrite", help="Read files again even if their output exists"),
+          layout: bool = typer.Option(False, "--layout", help="Label lines and fix reading order (needs paddle-layout)"),
+          device: str = typer.Option("auto", "--device", help="auto | cpu | cuda")):
+    """OCR every image and PDF in a folder. Outputs mirror the folder; files already done are skipped."""
+    from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
+
+    from .errors import HibrError
+    from .inputs import load_pages
+    from .ocr import OCR
+
+    if fmt not in OUT_SUFFIX:
+        _fail("--format must be md, text, json or pdf")
+    out = out or folder / "hibr-out"
+    files = sorted(p for p in (folder.rglob("*") if recursive else folder.glob("*"))
+                   if p.is_file() and p.suffix.lower() in INPUTS and out not in p.parents)
+    if not files:
+        _fail(f"No images or PDFs in {folder}")
+    try:
+        with err.status("Loading engine ..."):
+            ocr = OCR(model, langs=lang, layout=layout, device=device)
+    except HibrError as e:
+        _fail(str(e))
+    if ocr.auto_reason:
+        err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
+    done = skipped = 0
+    failed: list[tuple[Path, str]] = []
+    with Progress(TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), TimeRemainingColumn(),
+                  console=err) as bar:
+        task = bar.add_task(f"Reading with {ocr.name}", total=len(files))
+        for f in files:
+            target = out / f.relative_to(folder).with_suffix(OUT_SUFFIX[fmt])
+            if target.exists() and not overwrite:
+                skipped += 1
+                bar.advance(task)
+                continue
+            try:
+                images = load_pages(f)
+                result = ocr.read_images(images)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if fmt == "pdf":
+                    from .pdf import searchable_pdf
+
+                    target.write_bytes(searchable_pdf(result, images))
+                else:
+                    text = {"md": result.to_markdown(), "text": result.text, "json": result.to_json(indent=2)}[fmt]
+                    target.write_text(text, encoding="utf-8")
+                done += 1
+            except Exception as e:  # one bad file must not stop the batch
+                failed.append((f, f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"))
+            bar.advance(task)
+    err.print(f"[green]✓[/] {done} read, {skipped} already done, {len(failed)} failed  [dim]→ {out}[/]")
+    for f, why in failed:
+        err.print(f"[red]✗[/] {f.relative_to(folder)}: {why}")
+    if failed:
+        raise typer.Exit(1)
 
 
 @app.command()
@@ -250,7 +321,7 @@ def key_list():
 
 
 @key_app.command("set")
-def key_set(provider: str = typer.Argument(..., help="gemini or mistral")):
+def key_set(provider: str = typer.Argument(..., help="gemini, mistral, claude, openai, openrouter or server")):
     """Save an API key in HIBR_HOME/keys.json (typed without echo)."""
     from . import keys
 

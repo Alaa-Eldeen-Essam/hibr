@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, type CompareRow } from "../api";
+import { api, ApiError, cloudConsent, type CompareRow } from "../api";
 import { DropZone, sampleFile } from "../components/DropZone";
 import { engineOptions } from "../components/EngineSelect";
 import { LangPicker } from "../components/LangPicker";
@@ -43,6 +43,7 @@ export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc:
 
   async function run() {
     if (!doc.file) return;
+    if (!picked.every((p) => cloudConsent(p, ctx.engines))) return;
     setError(null);
     setRows([]);
     setRunning(picked);

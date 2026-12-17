@@ -46,3 +46,26 @@ def tesseract_binary() -> str | None:
         return found
     win = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
     return str(win) if win.exists() else None
+
+
+_gpu: bool | None = None
+
+
+def has_gpu() -> bool:
+    """A GPU the local VLM engines can use: CUDA (torch or nvidia-smi) or Apple silicon (Metal). Cached."""
+    global _gpu
+    if _gpu is None:
+        import platform
+        import shutil
+
+        _gpu = platform.system() == "Darwin" and platform.machine() == "arm64"
+        if not _gpu and shutil.which("nvidia-smi"):
+            _gpu = True
+        if not _gpu:
+            try:
+                import torch
+
+                _gpu = bool(torch.cuda.is_available())
+            except Exception:
+                _gpu = False
+    return _gpu

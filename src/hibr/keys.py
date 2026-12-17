@@ -14,6 +14,12 @@ PROVIDERS = {
     "gemini": {"env": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "name": "Google Gemini",
                "url": "https://aistudio.google.com/apikey"},
     "mistral": {"env": ("MISTRAL_API_KEY",), "name": "Mistral", "url": "https://console.mistral.ai/api-keys"},
+    "claude": {"env": ("ANTHROPIC_API_KEY",), "name": "Anthropic Claude",
+               "url": "https://platform.claude.com/settings/keys"},
+    "openai": {"env": ("OPENAI_API_KEY",), "name": "OpenAI", "url": "https://platform.openai.com/api-keys"},
+    "openrouter": {"env": ("OPENROUTER_API_KEY",), "name": "OpenRouter", "url": "https://openrouter.ai/settings/keys"},
+    "server": {"env": ("HIBR_SERVER_KEY",), "name": "your own OpenAI-compatible server",
+               "url": "only needed if your server asks for one"},
 }
 
 

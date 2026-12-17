@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, ApiError, saveFile, type OcrResult, type Preview } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, cloudConsent, rebuild, saveFile, type BBox, type Line, type OcrResult, type Preview } from "../api";
 import { DropZone, sampleFile, ACCEPT } from "../components/DropZone";
 import { EngineSelect } from "../components/EngineSelect";
 import { LangPicker } from "../components/LangPicker";
@@ -10,6 +10,16 @@ import type { Ctx } from "../App";
 export interface DocState { file: File | null; preview: Preview | null; result: OcrResult | null }
 
 const LOW = 0.6; // lines below this confidence get an amber marker
+const isLow = (l: Line) => l.confidence != null && l.confidence < LOW;
+
+/** An area of the page being re-read with another engine. box is in page pixels. */
+interface Area { box: BBox; engine: string; busy: boolean; lines: Line[] | null; error?: string }
+const inside = (l: Line, b: BBox) => {
+  if (!l.bbox) return false;
+  const cx = (l.bbox[0] + l.bbox[2]) / 2, cy = (l.bbox[1] + l.bbox[3]) / 2;
+  return cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3];
+};
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d: DocState) => void }) {
   const [engine, setEngine] = useState("auto");
@@ -22,6 +32,10 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [page, setPage] = useState(0);
   const [hot, setHot] = useState<number | null>(null);
   const [tab, setTab] = useState<"lines" | "md" | "json">("lines");
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [picking, setPicking] = useState(false);
+  const [drag, setDrag] = useState<[number, number, number, number] | null>(null); // fractions of the page
+  const [area, setArea] = useState<Area | null>(null);
 
   // Demo mode: #/read?sample=1 opens the bundled sample once the engine is ready (also used for screenshots).
   useEffect(() => {
@@ -31,6 +45,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   async function open(file: File) {
     setError(null);
     setPage(0);
+    setArea(null);
     setDoc({ file, preview: null, result: null });
     try {
       const preview = await api.preview(file, file.name);
@@ -44,12 +59,8 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const cloud = ctx.engines.find((e) => e.name === engine.split(":")[0])?.cloud ?? false;
 
   async function run(file = doc.file, preview = doc.preview) {
-    if (!file) return;
-    if (cloud && !sessionStorage.getItem("hibr.cloud-ok")) {
-      const who = engine.startsWith("gemini") ? "Google" : "Mistral";
-      if (!confirm(`${engine} is a cloud engine: the page is uploaded to ${who} and read with your API key (it may cost money). Continue?`)) return;
-      sessionStorage.setItem("hibr.cloud-ok", "1");
-    }
+    if (!file || !cloudConsent(engine, ctx.engines)) return;
+    setArea(null);
     setBusy(true);
     setError(null);
     try {
@@ -72,6 +83,65 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
              conf: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : null,
              low: confs.filter((c) => c < LOW).length };
   }, [doc.result]);
+
+  /** Jump to the next line that needs checking, across pages. */
+  function nextLow() {
+    const pages = doc.result?.pages ?? [];
+    for (let k = 0; k <= pages.length; k++) {
+      const p = (page + k) % pages.length;
+      const from = k === 0 && hot != null ? hot + 1 : 0;
+      const i = pages[p].lines.findIndex((l, j) => j >= from && isLow(l));
+      if (i >= 0) {
+        setPage(p);
+        setHot(i);
+        setTab("lines");
+        setTimeout(() => document.getElementById(`ln-${i}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+        return;
+      }
+    }
+  }
+
+  // ---- re-read one area: drag on the page (or click ↻ on a line), pick an engine, replace the lines
+  const fracAt = (e: React.MouseEvent): [number, number] => {
+    const r = pageRef.current!.getBoundingClientRect();
+    return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)];
+  };
+  function endDrag() {
+    if (!drag || !shown) return setDrag(null);
+    const [x0, y0, x1, y1] = drag;
+    setDrag(null);
+    setPicking(false);
+    if (Math.abs(x1 - x0) < 0.01 || Math.abs(y1 - y0) < 0.005) return;
+    setArea({ box: [Math.min(x0, x1) * shown.ocr_width, Math.min(y0, y1) * shown.ocr_height,
+                    Math.max(x0, x1) * shown.ocr_width, Math.max(y0, y1) * shown.ocr_height],
+              engine, busy: false, lines: null });
+  }
+  async function readArea() {
+    if (!area || !doc.file || !cloudConsent(area.engine, ctx.engines)) return;
+    setArea({ ...area, busy: true, error: undefined });
+    try {
+      const r = await api.ocrRegion(doc.file, doc.file.name, { engine: area.engine, langs: langs.join(","), page: page + 1, box: area.box });
+      setArea({ ...area, busy: false, lines: r.pages[0]?.lines ?? [] });
+    } catch (e) {
+      setArea({ ...area, busy: false, error: (e as ApiError).message });
+    }
+  }
+  function replaceArea() {
+    if (!area?.lines || !doc.result) return;
+    const old = doc.result.pages[page].lines;
+    const first = old.findIndex((l) => inside(l, area.box));
+    const kept = old.filter((l) => !inside(l, area.box));
+    let at = first >= 0 ? first : kept.findIndex((l) => l.bbox != null && l.bbox[1] > area.box[1]);
+    if (at < 0) at = kept.length;
+    const lines = [...kept.slice(0, at), ...area.lines, ...kept.slice(at)];
+    const pages = doc.result.pages.map((p, i) => (i === page ? { ...p, lines } : p));
+    setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
+    ctx.toast(`Replaced ${old.length - kept.length} line(s) with ${area.lines.length} from ${area.engine}`);
+    setArea(null);
+  }
+  const areaRect = drag ? [Math.min(drag[0], drag[2]), Math.min(drag[1], drag[3]), Math.abs(drag[2] - drag[0]), Math.abs(drag[3] - drag[1])]
+    : area && shown ? [area.box[0] / shown.ocr_width, area.box[1] / shown.ocr_height,
+                       (area.box[2] - area.box[0]) / shown.ocr_width, (area.box[3] - area.box[1]) / shown.ocr_height] : null;
 
   const stem = doc.file?.name.replace(/\.[^.]+$/, "") ?? "document";
   async function save(kind: "txt" | "md" | "json" | "pdf") {
@@ -131,6 +201,11 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
             <section className="pane">
               <div className="pane-head">
                 <span className="title">Document</span>
+                <button className={`btn ghost ${picking ? "on" : ""}`} disabled={!doc.result || busy}
+                        title="Drag a box around text to read just that area again, with any engine"
+                        onClick={() => { setPicking(!picking); setArea(null); }}>
+                  {picking ? "Drag over the text …" : "Re-read area"}
+                </button>
                 {doc.preview && doc.preview.page_count > 1 && (
                   <div className="pager">
                     <button className="btn ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>‹</button>
@@ -139,18 +214,35 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                   </div>
                 )}
               </div>
+              {area && (
+                <div className="area-bar">
+                  <span>Re-read with</span>
+                  <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} />
+                  <button className="btn primary" disabled={area.busy} onClick={readArea}>{area.busy ? <span className="spin" /> : <IconPlay />} Read</button>
+                  {area.lines && <button className="btn" onClick={replaceArea} disabled={!area.lines.length}>Replace</button>}
+                  <button className="btn ghost" onClick={() => setArea(null)}>Cancel</button>
+                  {area.error && <div className="area-out err">{area.error}</div>}
+                  {area.lines && <div className="area-out">{area.lines.length ? area.lines.map((l, i) => <LineText key={i} text={l.text} />) : "No text found in this area."}</div>}
+                </div>
+              )}
               <div className="pane-body doc">
                 {shown ? (
-                  <div className="doc-page" style={{ width: "100%", maxWidth: shown.width }}>
+                  <div className="doc-page" ref={pageRef} style={{ width: "100%", maxWidth: shown.width }}>
                     <img src={`data:image/png;base64,${shown.png}`} alt="" />
                     {busy && <div className="scan" />}
                     {!busy && resultPage?.lines.map((l, i) => l.bbox && (
-                      <div key={i} className={`box ${hot === i ? "hot" : ""} ${l.confidence != null && l.confidence < LOW ? "low" : ""}`}
+                      <div key={i} className={`box ${hot === i ? "hot" : ""} ${isLow(l) ? "low" : ""}`}
                            onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(null)} title={l.text}
                            style={{ left: `${(l.bbox[0] / shown.ocr_width) * 100}%`, top: `${(l.bbox[1] / shown.ocr_height) * 100}%`,
                                     width: `${((l.bbox[2] - l.bbox[0]) / shown.ocr_width) * 100}%`,
                                     height: `${((l.bbox[3] - l.bbox[1]) / shown.ocr_height) * 100}%` }} />
                     ))}
+                    {areaRect && <div className="area" style={{ left: `${areaRect[0] * 100}%`, top: `${areaRect[1] * 100}%`,
+                                                               width: `${areaRect[2] * 100}%`, height: `${areaRect[3] * 100}%` }} />}
+                    {picking && <div className="picker"
+                                     onMouseDown={(e) => { const [x, y] = fracAt(e); setDrag([x, y, x, y]); }}
+                                     onMouseMove={(e) => { if (drag) { const [x, y] = fracAt(e); setDrag([drag[0], drag[1], x, y]); } }}
+                                     onMouseUp={endDrag} onMouseLeave={() => drag && endDrag()} />}
                   </div>
                 ) : <div className="skeleton" style={{ width: "60%" }} />}
               </div>
@@ -176,8 +268,10 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                 {doc.result && tab === "lines" && (
                   <div className="lines">
                     {resultPage?.lines.map((l, i) => (
-                      <div key={i} className={`ln ${hot === i ? "hot" : ""} ${l.confidence != null && l.confidence < LOW ? "low" : ""}`}
+                      <div key={i} id={`ln-${i}`} className={`ln ${hot === i ? "hot" : ""} ${isLow(l) ? "low" : ""}`}
                            onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(null)}>
+                        {l.bbox && <button className="redo" title="Read this line again with another engine"
+                                           onClick={() => setArea({ box: l.bbox!, engine, busy: false, lines: null })}>↻</button>}
                         {l.confidence != null && <span className="conf">{Math.round(l.confidence * 100)}%</span>}
                         {l.label && l.label !== "Text" && <span className="tag">{l.label}</span>}
                         <LineText text={l.text} />
@@ -190,10 +284,12 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
               </div>
               {doc.result && (
                 <div className="pane-foot">
-                  <span>Engine <b>{doc.result.engine}</b></span>
+                  <span title={doc.result.auto_reason ? `auto chose ${doc.result.engine}: ${doc.result.auto_reason}` : undefined}>
+                    Engine <b>{doc.result.engine}</b>{doc.result.auto_reason && <> (auto)</>}</span>
                   <span><b>{doc.result.seconds.toFixed(1)} s</b></span>
                   <span><b>{stats.lines}</b> lines · <b>{stats.chars.toLocaleString()}</b> characters</span>
-                  {stats.conf != null && <span>Confidence <b>{Math.round(stats.conf * 100)}%</b>{stats.low > 0 && <> · <b style={{ color: "var(--warn)" }}>{stats.low}</b> to check</>}</span>}
+                  {stats.conf != null && <span>Confidence <b>{Math.round(stats.conf * 100)}%</b>{stats.low > 0 && <> · <button className="link warn" onClick={nextLow}
+                    title="Jump to the next line with low confidence"><b>{stats.low}</b> to check ›</button></>}</span>}
                 </div>
               )}
             </section>

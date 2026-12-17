@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- New engines: `claude` (Anthropic SDK; pixel boxes, refusal fallback), `openai`, `openrouter` (Grok, Qwen and
+  hundreds more from one key) and `server` for your own OpenAI-compatible server (Ollama, LM Studio, vLLM).
+- `auto` routes by script (Arabic, Latin, CJK, other) and hardware, following the benchmark, and says why it chose
+  an engine (CLI, API `auto_reason`, app footer).
+- `hibr batch <folder>`: every image and PDF in a folder, sub-folders mirrored, finished files skipped, one bad
+  file never stops the batch. The app has a Batch view.
+- Re-read an area: drag a box on the page (or click ↻ on a line), read it with another engine, replace the lines.
+  API: `region` on `/api/ocr`; Python: `OCR.read_region()`.
+- Jump to the lines with low confidence from the app footer.
+- `keep_raw` / `--raw` / `raw=true`: keep each cloud provider's own response.
+- Replies that are not the JSON asked for keep their tables (HTML and Markdown).
+
 ## 0.1.0 (17 Dec 2026)
 
 First public preview.

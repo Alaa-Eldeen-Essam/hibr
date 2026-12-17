@@ -27,6 +27,9 @@ class Engine(ABC):
     #: Default model tag for engines with several model sizes (e.g. nuqta:4b).
     default_variant: ClassVar[str | None] = None
 
+    #: The provider's own response for the last page (JSON-safe), for engines that have one.
+    last_raw = None
+
     def __init__(self, langs: list[str], device: str = "auto", variant: str | None = None):
         self.langs = langs
         self.device = device

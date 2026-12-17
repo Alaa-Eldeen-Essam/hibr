@@ -73,3 +73,33 @@ def test_compare_reports_errors_per_engine():
 def test_pull_plan_needs_network_or_fails_cleanly():
     r = client.get("/api/pull/plan", params={"name": "nonsense"})
     assert r.status_code == 400 and "Unknown model" in r.json()["detail"]
+
+
+def test_region_rereads_one_area_and_returns_page_coordinates(monkeypatch):
+    import hibr.ocr as ocr_mod
+    import hibr.server as srv
+    from hibr.engines.base import Engine
+    from hibr.result import Line
+
+    seen = []
+
+    class Whole(Engine):
+        name = "whole"
+        description = "test"
+
+        def read_image(self, image):
+            seen.append(image.size)
+            return [Line("2025-117", (0, 0, image.width, image.height), 0.99)]
+
+    monkeypatch.setitem(ocr_mod.ENGINES, "whole", Whole)
+    monkeypatch.setattr(srv, "_pool", {})
+    r = client.post("/api/ocr", files={"file": IMG.open("rb")},
+                    data={"engine": "whole", "langs": "en", "pages": "1", "region": "100,50,300,90"})
+    assert r.status_code == 200, r.text
+    page = r.json()["pages"][0]
+    x1, y1, x2, y2 = page["lines"][0]["bbox"]
+    assert (round(x1), round(y1), round(x2), round(y2)) == (94, 44, 306, 96)  # 6 px padding, back in page pixels
+    assert max(seen[0]) >= 400  # a small crop is upscaled before reading
+    assert page["width"] > 300 and r.json()["auto_reason"] is None
+    bad = client.post("/api/ocr", files={"file": IMG.open("rb")}, data={"engine": "whole", "region": "1,2,3"})
+    assert bad.status_code == 422

@@ -70,3 +70,47 @@ def _engine_for(model, langs):
 
 
 SAMPLE = Path(__file__).parent.parent / "desktop" / "public" / "sample-invoice.png"
+
+
+def test_auto_routing_follows_script_and_hardware():
+    from hibr.engines import ENGINES, auto_order
+
+    def names(langs, gpu):
+        return [n for n, _ in auto_order(langs, gpu)]
+
+    assert names(["ar", "en"], True)[:2] == ["surya", "nuqta"]  # boxes and tables first, then the lowest error rate
+    assert names(["fa"], False)[0] == "surya"
+    assert names(["en"], False)[:2] == ["rapidocr", "doctr"]  # fast on CPU, close to the best
+    assert names(["en"], True)[0] == "surya"
+    assert names(["ja"], True)[0] == "paddle"
+    assert names(["ru"], False)[0] == "paddle"
+    for langs in (["ar"], ["en"], ["zh"], ["hi"]):
+        for gpu in (True, False):
+            order = auto_order(langs, gpu)
+            assert all(not ENGINES[n].cloud for n, _ in order) and all(why for _, why in order)
+
+
+def test_auto_explains_its_choice(monkeypatch):
+    import hibr.ocr as ocr_mod
+    from hibr import OCR
+
+    picked = []
+
+    class Fake:
+        cloud = False
+
+        def __init__(self, langs, device, variant=None):
+            picked.append(langs)
+
+        @classmethod
+        def available(cls):
+            return True
+
+        @classmethod
+        def supports(cls, lang):
+            return True
+
+    monkeypatch.setattr(ocr_mod, "ENGINES", {n: Fake for n in ("nuqta", "surya", "easyocr", "paddle", "tesseract")})
+    o = OCR("auto", langs="ar")
+    assert "Arabic" in o.auto_reason and picked == [["ar"]]
+    assert OCR("tesseract", langs="ar").auto_reason is None

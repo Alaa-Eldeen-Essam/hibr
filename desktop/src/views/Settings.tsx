@@ -61,11 +61,11 @@ export function Settings({ ctx }: { ctx: Ctx }) {
           <div className="panel">
             <h2>Cloud engines (optional)</h2>
             <span className="hint">
-              Gemini and Mistral OCR use your own API key. Pages you read with them are uploaded to Google or Mistral and
-              may cost money. Hibr never uses them unless you pick them. Keys are stored in the models folder
-              (keys.json) and only shown masked.
+              Gemini, Mistral, Claude, OpenAI and OpenRouter use your own API key. Pages you read with them are uploaded
+              to that company and may cost money. Hibr never uses them unless you pick them. Keys are stored in the
+              models folder (keys.json) and only shown masked.
             </span>
-            {keys.map((k) => (
+            {keys.filter((k) => k.provider !== "server").map((k) => (
               <div key={k.provider} className="field">
                 <label>{k.name}</label>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

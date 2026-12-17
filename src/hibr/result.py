@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 BBox = tuple[float, float, float, float]  # x1, y1, x2, y2 in page pixels
 
@@ -22,6 +23,7 @@ class Page:
     height: int
     lines: list[Line] = field(default_factory=list)
     seconds: float = 0.0
+    raw: Any = None  # the provider's own response, when asked for with keep_raw (cloud and server engines)
 
     @property
     def text(self) -> str:

@@ -5,7 +5,7 @@ import time
 from typing import Iterable
 
 from . import languages
-from .engines import AUTO_ORDER, ENGINES, Engine
+from .engines import ENGINES, Engine, auto_order
 from .errors import HibrError
 from .inputs import Source, load_pages
 from .postprocess.digits import RefineOptions, normalize_page, refine_numeric_lines
@@ -24,14 +24,18 @@ class OCR:
     refine_numbers: re-read number lines from enhanced crops (slower, more accurate).
     layout:      label lines and fix the reading order with the layout model (`hibr pull paddle-layout`).
     device:      "auto", "cpu" or "cuda".
+    keep_raw:    keep each provider's own response in page.raw (cloud and server engines).
     """
 
     def __init__(self, engine: str = "auto", langs="en", *, fix_digits: bool = True,
-                 refine_numbers: bool = False, layout: bool = False, device: str = "auto"):
+                 refine_numbers: bool = False, layout: bool = False, device: str = "auto", keep_raw: bool = False):
         self.langs = languages.normalize(langs)
         self.fix_digits = fix_digits
         self.refine_numbers = refine_numbers
         self.layout = layout
+        self.keep_raw = keep_raw
+        #: Why "auto" chose this engine (None when the engine was named).
+        self.auto_reason: str | None = None
         self.engine: Engine = self._pick(engine.lower(), device)
 
     def _pick(self, name: str, device: str) -> Engine:
@@ -40,16 +44,21 @@ class OCR:
             if base not in ENGINES:
                 raise HibrError(f"Unknown engine '{base}'. Known: {', '.join(ENGINES)}")
             return ENGINES[base](self.langs, device, variant or None)
-        order = AUTO_ORDER["ar"] if "ar" in self.langs else AUTO_ORDER["default"]
+        from .config import has_gpu
+
+        gpu = device in ("cuda", "gpu") or (device == "auto" and has_gpu())
         errors = []
-        for candidate in order:
+        for candidate, why in auto_order(self.langs, gpu):
             cls = ENGINES[candidate]
             if not cls.available() or not all(cls.supports(l) for l in self.langs):
                 continue
             try:
-                return cls(self.langs, device)
+                engine = cls(self.langs, device)
             except HibrError as e:
                 errors.append(f"{candidate}: {e}")
+                continue
+            self.auto_reason = why
+            return engine
         raise HibrError(f"No installed engine reads {self.langs}.\n" + "\n".join(errors))
 
     @property
@@ -64,7 +73,10 @@ class OCR:
         result = Result(engine=self.engine.name, languages=self.langs)
         for i, image in enumerate(images):
             t = time.perf_counter()
+            self.engine.last_raw = None
             page = Page(index=i, width=image.width, height=image.height, lines=self.engine.read_image(image))
+            if self.keep_raw:
+                page.raw = self.engine.last_raw
             if self.layout and not self.engine.layout_aware:
                 from .postprocess.layout import apply_layout
 
@@ -76,6 +88,30 @@ class OCR:
             page.seconds = round(time.perf_counter() - t, 3)
             result.pages.append(page)
         return result
+
+
+    def read_region(self, image, box, pad: int = 6) -> Page:
+        """Re-read one area of a page (x1, y1, x2, y2 in page pixels). Boxes come back in page pixels.
+        Small crops are upscaled first: detectors miss text in a crop of a single short line."""
+        x1, y1, x2, y2 = (int(round(v)) for v in box)
+        x1, y1 = max(0, min(x1, x2) - pad), max(0, min(y1, y2) - pad)
+        x2, y2 = min(image.width, max(x1 + 1, x2 + pad)), min(image.height, max(y1 + 1, y2 + pad))
+        crop = image.crop((x1, y1, x2, y2))
+        scale = 1.0
+        if max(crop.size) < 400:
+            scale = min(4.0, 400 / max(crop.size))
+            crop = crop.resize((round(crop.width * scale), round(crop.height * scale)))
+        layout, self.layout = self.layout, False  # layout models need a whole page
+        try:
+            page = self.read_images([crop]).pages[0]
+        finally:
+            self.layout = layout
+        for line in page.lines:
+            if line.bbox:
+                bx1, by1, bx2, by2 = line.bbox
+                line.bbox = (x1 + bx1 / scale, y1 + by1 / scale, x1 + bx2 / scale, y1 + by2 / scale)
+        page.width, page.height = image.width, image.height
+        return page
 
 
 def read(source: Source, engine: str = "auto", langs="en", **kw) -> Result:

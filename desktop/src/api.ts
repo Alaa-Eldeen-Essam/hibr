@@ -2,8 +2,8 @@
 
 export type BBox = [number, number, number, number];
 export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null }
-export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number }
-export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number }
+export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown }
+export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean }
 export interface KeyStatus { provider: string; name: string; set: boolean; masked: string | null; source: string | null; get_key_url: string }
 export interface ModelInfo { name: string; engine: string; size: number; licence: string }
@@ -64,6 +64,10 @@ export const api = {
   preview: (file: Blob, name: string) => call<Preview>("/api/preview", { method: "POST", body: form(file, name, {}) }),
   ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "json" }) }),
+  /** Re-read one area of one page; box in page pixels (the same space as the line boxes). */
+  ocrRegion: (file: Blob, name: string, o: { engine: string; langs: string; page: number; box: BBox }) =>
+    call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, {
+      engine: o.engine, langs: o.langs, pages: String(o.page), region: o.box.map((v) => v.toFixed(1)).join(","), format: "json" }) }),
   ocrPdf: (file: Blob, name: string, o: { engine: string; langs: string }) =>
     call<Blob>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "pdf" }) }),
   compare: (file: Blob, name: string, engines: string[], langs: string) =>
@@ -121,3 +125,26 @@ export async function saveFile(defaultName: string, data: Blob, filterName: stri
 
 export const formatBytes = (n: number | null | undefined) =>
   n == null ? "?" : n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
+
+// ---------------------------------------------------------------- shared helpers
+
+const CLOUD_WHO: Record<string, string> = { gemini: "Google", mistral: "Mistral", claude: "Anthropic", openai: "OpenAI", openrouter: "OpenRouter" };
+
+/** Ask once per session before the first page is uploaded to a cloud engine. True when it may run. */
+export function cloudConsent(engine: string, engines: EngineInfo[]): boolean {
+  const base = engine.split(":")[0];
+  if (!engines.find((e) => e.name === base)?.cloud || sessionStorage.getItem("hibr.cloud-ok")) return true;
+  const who = CLOUD_WHO[base] ?? base;
+  if (!confirm(`${engine} is a cloud engine: the page is uploaded to ${who} and read with your API key (it may cost money). Continue?`)) return false;
+  sessionStorage.setItem("hibr.cloud-ok", "1");
+  return true;
+}
+
+const HEADS: Record<string, string> = { Title: "# ", SectionHeader: "## ", "Section-header": "## " };
+
+/** Recompute text and Markdown after lines were edited or replaced (same rules as the Python Result). */
+export function rebuild(result: OcrResult): OcrResult {
+  const text = result.pages.map((p) => p.lines.filter((l) => l.text).map((l) => l.text).join("\n")).join("\n\n");
+  const markdown = result.pages.map((p) => p.lines.map((l) => (HEADS[l.label ?? ""] ?? "") + l.text).join("\n")).join("\n\n").trim() + "\n";
+  return { ...result, text, markdown };
+}

@@ -18,3 +18,4 @@ export const IconMoon = P('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5
 export const IconGlobe = P('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>');
 export const IconChevron = P('<path d="m6 9 6 6 6-6"/>');
 export const IconX = P('<path d="M6 6l12 12M18 6 6 18"/>');
+export const IconBatch = P('<rect x="7" y="3" width="13" height="15" rx="1.5"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H16"/><path d="M10 8h7M10 11h7M10 14h4"/>');

@@ -14,7 +14,8 @@ IMG = Path(__file__).parent / "data" / "invoice_ar_en.png"
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HIBR_HOME", str(tmp_path))
-    for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "MISTRAL_API_KEY"):
+    for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "MISTRAL_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
+                "OPENROUTER_API_KEY", "HIBR_SERVER_KEY", "HIBR_SERVER_URL"):
         monkeypatch.delenv(var, raising=False)
     return tmp_path
 
@@ -121,3 +122,102 @@ def test_gemini_plain_text_fallback_and_block(home, monkeypatch):
     monkeypatch.setattr(cloud, "post_json", lambda *a: {"promptFeedback": {"blockReason": "SAFETY"}})
     with pytest.raises(HibrError, match="SAFETY"):
         OCR("gemini", langs="en").read(IMG)
+
+
+def _chat_reply(sent):
+    def fake_post(url, body, headers, provider):
+        sent.update(url=url, body=body, headers=headers, provider=provider)
+        return {"choices": [{"message": {"content": '```json\n{"lines": [{"text": "Invoice No. 2025-117", '
+                                                    '"box_2d": [100, 0, 300, 500], "label": "Title"}]}\n```'}}]}
+    return fake_post
+
+
+@pytest.mark.parametrize("engine,url,model", [
+    ("openai", "https://api.openai.com/v1/chat/completions", "gpt-6.1-terra"),
+    ("openrouter:x-ai/grok-4.7", "https://openrouter.ai/api/v1/chat/completions", "x-ai/grok-4.7"),
+])
+def test_openai_compatible_cloud(home, monkeypatch, engine, url, model):
+    keys.set_key(engine.split(":")[0], "key-1234567890")
+    sent = {}
+    monkeypatch.setattr(cloud, "post_json", _chat_reply(sent))
+    r = OCR(engine, langs="en", keep_raw=True).read(IMG)
+    assert sent["url"] == url and sent["body"]["model"] == model
+    assert sent["headers"]["Authorization"] == "Bearer key-1234567890"
+    image = sent["body"]["messages"][0]["content"][1]
+    assert image["type"] == "image_url" and image["image_url"]["url"].startswith("data:image/png;base64,")
+    line = r.pages[0].lines[0]
+    assert (line.text, line.label) == ("Invoice No. 2025-117", "Title") and line.bbox is not None
+    assert r.pages[0].raw["choices"]  # keep_raw keeps the provider's reply
+
+
+def test_raw_is_off_by_default(home, monkeypatch):
+    keys.set_key("openai", "key-1234567890")
+    monkeypatch.setattr(cloud, "post_json", _chat_reply({}))
+    assert OCR("openai", langs="en").read(IMG).pages[0].raw is None
+
+
+def test_server_needs_no_key_and_uses_the_configured_url(home, monkeypatch):
+    with pytest.raises(EngineNotInstalled, match="server:<model>"):
+        OCR("server", langs="en")
+    monkeypatch.setenv("HIBR_SERVER_URL", "http://127.0.0.1:1234/v1/")
+    sent = {}
+    monkeypatch.setattr(cloud, "post_json", _chat_reply(sent))
+    OCR("server:qwen3-vl:8b", langs="en").read(IMG)
+    assert sent["url"] == "http://127.0.0.1:1234/v1/chat/completions"
+    assert sent["body"]["model"] == "qwen3-vl:8b" and "Authorization" not in sent["headers"]
+
+
+def test_claude_sdk_request_and_pixel_boxes(home, monkeypatch):
+    anthropic = pytest.importorskip("anthropic")
+    httpx2 = pytest.importorskip("httpx2")
+    keys.set_key("claude", "sk-ant-test-1234567890")
+    seen = {}
+
+    def handler(request):
+        seen.update(url=str(request.url), headers=dict(request.headers), body=json.loads(request.content))
+        return httpx2.Response(200, json={
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+            "stop_reason": "end_turn", "stop_sequence": None,
+            "usage": {"input_tokens": 10, "output_tokens": 10},
+            "content": [{"type": "text", "text": '{"lines": [{"text": "Nile Paper Co.", "bbox": [0, 0, 450, 110], '
+                                                 '"label": "Title"}]}'}]})
+
+    monkeypatch.setattr(cloud, "_claude_client", lambda key: anthropic.Anthropic(
+        api_key=key, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))))
+    r = OCR("claude", langs="ar,en", keep_raw=True).read(IMG)
+    body = seen["body"]
+    assert seen["url"].endswith("/v1/messages?beta=true") or seen["url"].endswith("/v1/messages")
+    assert body["model"] == "claude-opus-5-5" and body["fallbacks"] == "default"
+    assert "server-side-fallback-2026-07-01" in seen["headers"].get("anthropic-beta", "")
+    image = body["messages"][0]["content"][0]
+    assert image["type"] == "image" and image["source"]["media_type"] == "image/png"
+    page = r.pages[0]
+    w, h = cloud.claude_image_size(page.width, page.height, 2576, 4784)
+    assert page.lines[0].text == "Nile Paper Co."
+    assert page.lines[0].bbox == pytest.approx((0, 0, 450 * page.width / w, 110 * page.height / h))
+    assert page.raw["stop_reason"] == "end_turn"
+
+
+def test_claude_refusal_is_an_error(home, monkeypatch):
+    anthropic = pytest.importorskip("anthropic")
+    httpx2 = pytest.importorskip("httpx2")
+    keys.set_key("claude", "sk-ant-test-1234567890")
+    reply = {"id": "msg_2", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "stop_reason": "refusal",
+             "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 0}, "content": []}
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx2.Response(200, json=reply)
+
+    monkeypatch.setattr(cloud, "_claude_client", lambda key: anthropic.Anthropic(
+        api_key=key, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))))
+    with pytest.raises(HibrError, match="declined"):
+        OCR("claude:claude-haiku-5-5", langs="en").read(IMG)
+    assert "fallbacks" not in seen["body"]  # Haiku takes no server-side fallback
+
+
+def test_claude_image_size_matches_anthropic_examples():
+    assert cloud.claude_image_size(1920, 1080, 1568, 1568) == (1456, 819)
+    assert cloud.claude_image_size(1075, 1520, 1568, 1568) == (924, 1307)
+    assert cloud.claude_image_size(900, 220, 2576, 4784) == (900, 220)

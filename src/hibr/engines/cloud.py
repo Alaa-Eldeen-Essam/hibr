@@ -3,12 +3,17 @@
 Never chosen by "auto". Variants pick the provider's model: gemini:gemini-3-flash-preview, mistral:mistral-ocr-2512.
 Mistral variants that are not OCR models (mistral:mistral-medium-latest, mistral:ministral-8b-latest) read the page
 through the chat API with a vision model, like the Gemini engine.
+
+claude (Anthropic SDK, `pip install hibr[claude]`), openai and openrouter work the same way. `server` sends the page to
+any OpenAI-compatible server you run yourself (Ollama, LM Studio, vLLM, llama.cpp): set HIBR_SERVER_URL.
 """
 from __future__ import annotations
 
 import base64
 import io
 import json
+import math
+import os
 import re
 import urllib.error
 import urllib.request
@@ -67,6 +72,14 @@ class CloudEngine(Engine):
 # ---------------------------------------------------------------- Mistral OCR
 
 
+def plain_lines(text: str) -> list[Line]:
+    """A reply that is not the JSON we asked for (small models often answer in Markdown or HTML): keep tables whole."""
+    from .vlm import html_to_text
+
+    text = re.sub(r"(?is)<table.*?</table>", lambda m: "\n" + html_to_text(m.group(0)) + "\n", text)
+    return markdown_to_lines(text)
+
+
 def markdown_to_lines(md: str) -> list[Line]:
     """Mistral returns Markdown: keep tables as one block, turn #-headings into labels."""
     lines: list[Line] = []
@@ -103,6 +116,7 @@ class MistralOCR(CloudEngine):
         body = {"model": self.variant, "include_image_base64": False,
                 "document": {"type": "image_url", "image_url": f"data:image/png;base64,{_png_b64(image)}"}}
         out = post_json("https://api.mistral.ai/v1/ocr", body, {"Authorization": f"Bearer {self.key}"}, "mistral")
+        self.last_raw = out
         pages = out.get("pages") or []
         return markdown_to_lines("\n\n".join(_inline_tables(p) for p in pages))
 
@@ -114,13 +128,8 @@ class MistralOCR(CloudEngine):
                     {"type": "image_url", "image_url": f"data:image/png;base64,{_png_b64(image)}"}]}]}
         out = post_json("https://api.mistral.ai/v1/chat/completions", body,
                         {"Authorization": f"Bearer {self.key}"}, "mistral")
-        choices = out.get("choices") or []
-        if not choices:
-            raise HibrError("mistral returned no answer")
-        content = choices[0].get("message", {}).get("content") or ""
-        if isinstance(content, list):  # content chunks
-            content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
-        return gemini_lines(content, image.width, image.height)
+        self.last_raw = out
+        return gemini_lines(chat_text(out, "mistral"), image.width, image.height)
 
 
 def _inline_tables(page: dict) -> str:
@@ -151,7 +160,7 @@ def gemini_lines(text: str, width: int, height: int) -> list[Line]:
     try:
         items = json.loads(raw)
     except ValueError:
-        return [Line(l.strip()) for l in text.splitlines() if l.strip()]
+        return plain_lines(text)
     if isinstance(items, dict):
         items = items.get("lines", [])
     lines = []
@@ -181,9 +190,203 @@ class Gemini(CloudEngine):
                     {"inlineData": {"mimeType": "image/png", "data": _png_b64(image)}}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
         out = post_json(url, body, {"x-goog-api-key": self.key}, "gemini")
+        self.last_raw = out
         if not out.get("candidates"):
             reason = (out.get("promptFeedback") or {}).get("blockReason", "no answer")
             raise HibrError(f"gemini returned no text ({reason})")
         parts = out["candidates"][0].get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts)
         return gemini_lines(text, image.width, image.height)
+
+
+# ---------------------------------------------------------------- OpenAI-compatible chat APIs
+
+JSON_OBJECT_PROMPT = GEMINI_PROMPT + ' Wrap the array in a JSON object: {"lines": [...]}.'
+
+
+def chat_text(out: dict, provider: str) -> str:
+    """The reply text of an OpenAI-style chat completion (content may be a string or a list of chunks)."""
+    choices = out.get("choices") or []
+    if not choices:
+        raise HibrError(f"{provider} returned no answer")
+    content = choices[0].get("message", {}).get("content") or ""
+    if isinstance(content, list):
+        content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
+    return content
+
+
+class OpenAICompatible(CloudEngine):
+    """Any /chat/completions API that takes images. Subclasses set the URL, key provider and default model."""
+
+    base_url: ClassVar[str] = ""
+
+    def url(self) -> str:
+        return self.base_url.rstrip("/") + "/chat/completions"
+
+    def headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.key}"} if self.key else {}
+
+    def read_image(self, image):
+        body = {"model": self.variant, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": JSON_OBJECT_PROMPT},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_png_b64(image)}"}}]}]}
+        out = post_json(self.url(), body, self.headers(), self.name)
+        self.last_raw = out
+        return gemini_lines(chat_text(out, self.name), image.width, image.height)
+
+
+class OpenAI(OpenAICompatible):
+    name = "openai"
+    provider = "openai"
+    description = "OpenAI (cloud, your API key): any GPT vision model with openai:<model>; sends the page to OpenAI"
+    licence = "OpenAI API terms"
+    default_variant = "gpt-6.1-terra"
+    base_url = "https://api.openai.com/v1"
+
+
+class OpenRouter(OpenAICompatible):
+    name = "openrouter"
+    provider = "openrouter"
+    description = ("OpenRouter (cloud, your API key): hundreds of vision models from one key, e.g. "
+                   "openrouter:x-ai/grok-4.7 or openrouter:qwen/qwen4-max; sends the page to OpenRouter")
+    licence = "OpenRouter and model provider terms"
+    default_variant = "qwen/qwen3.8-flash"
+    base_url = "https://openrouter.ai/api/v1"
+
+
+class Server(OpenAICompatible):
+    """A vision model on an OpenAI-compatible server the user runs: Ollama, LM Studio, vLLM, llama.cpp."""
+
+    name = "server"
+    provider = "server"
+    cloud = False  # the user chose the URL; by default it is this computer
+    description = ("Your own OpenAI-compatible server (Ollama, LM Studio, vLLM): server:<model>, e.g. server:qwen3-vl:8b; "
+                   "URL from HIBR_SERVER_URL (default Ollama, http://localhost:11434/v1)")
+    licence = "the model's licence"
+
+    def url(self) -> str:
+        base = os.environ.get("HIBR_SERVER_URL", "http://localhost:11434/v1")
+        return base.rstrip("/") + "/chat/completions"
+
+    def check(self):
+        self.key, _ = keys.get("server")  # optional
+        if not self.variant:
+            raise EngineNotInstalled(self.name, "Name the model your server runs: server:<model>, "
+                                                "e.g. server:qwen3-vl:8b (Ollama) or server:qwen3-vl-8b (LM Studio)")
+
+
+# ---------------------------------------------------------------- Anthropic Claude
+
+CLAUDE_PROMPT = (
+    "Transcribe every line of text in this document image exactly as written, in reading order "
+    "(right to left for Arabic, Persian, Hebrew and Urdu). Do not translate or correct anything. "
+    "The image is {w} x {h} pixels. Return only a JSON object {{\"lines\": [...]}}; one item per line with: "
+    "\"text\" (the line), \"bbox\" ([x1, y1, x2, y2] in pixels of this image, origin top left) and \"label\" "
+    "(one of Title, SectionHeader, Text, Table, PageHeader, PageFooter, Caption). "
+    "For a table, return one item whose text is the whole table in Markdown (| a | b |) and label Table."
+)
+#: Models that accept the server-side refusal fallback; others do not take the parameter.
+CLAUDE_FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
+#: Claude 4.7 and later process images up to 2576 px / 4784 visual tokens; older models up to 1568 / 1568.
+_CLAUDE_OLD_VISION = ("claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-5", "claude-sonnet-4-5")
+
+
+def claude_image_size(width: int, height: int, max_edge: int, max_tokens: int) -> tuple[int, int]:
+    """The size Claude resizes an image to (from Anthropic's vision-coordinates guide). Sending exactly this size
+    means the pixel boxes Claude returns need only one scale back to the original page."""
+    def fits(w, h):
+        return (math.ceil(w / 28) * 28 <= max_edge and math.ceil(h / 28) * 28 <= max_edge
+                and math.ceil(w / 28) * math.ceil(h / 28) <= max_tokens)
+    if fits(width, height):
+        return width, height
+    if height > width:
+        h, w = claude_image_size(height, width, max_edge, max_tokens)
+        return w, h
+    aspect = width / height
+    lo, hi = 1, width
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if fits(mid, max(round(mid / aspect), 1)):
+            lo = mid
+        else:
+            hi = mid
+    return lo, max(round(lo / aspect), 1)
+
+
+def pixel_lines(text: str, scale_x: float, scale_y: float) -> list[Line]:
+    """Parse {"lines": [{"text", "bbox": [x1, y1, x2, y2], "label"}]} and scale the boxes to the original page."""
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        return plain_lines(text)
+    if isinstance(items, dict):
+        items = items.get("lines", [])
+    lines = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or not str(it.get("text", "")).strip():
+            continue
+        box = it.get("bbox")
+        bbox = None
+        if isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box):
+            x1, y1, x2, y2 = box
+            bbox = (x1 * scale_x, y1 * scale_y, x2 * scale_x, y2 * scale_y)
+        lines.append(Line(str(it["text"]).strip(), bbox, None, it.get("label") or None))
+    return lines
+
+
+def _claude_client(key: str):
+    import anthropic
+
+    return anthropic.Anthropic(api_key=key, timeout=TIMEOUT)
+
+
+class Claude(CloudEngine):
+    name = "claude"
+    provider = "claude"
+    modules = ("anthropic",)
+    description = ("Anthropic Claude (cloud, your API key; pip install hibr[claude]): lines with pixel boxes and labels; "
+                   "any model with claude:<model>; sends the page to Anthropic")
+    licence = "Anthropic API terms"
+    default_variant = "claude-opus-5-5"
+
+    def check(self):
+        if not self.available():
+            raise EngineNotInstalled(self.name, "Install the Anthropic SDK: pip install hibr[claude]")
+        super().check()
+
+    def read_image(self, image):
+        import anthropic
+
+        old = self.variant.startswith(_CLAUDE_OLD_VISION)
+        w, h = claude_image_size(image.width, image.height, 1568 if old else 2576, 1568 if old else 4784)
+        sent = image if (w, h) == image.size else image.convert("RGB").resize((w, h), Image.LANCZOS)
+        media, data = "image/png", _png_b64(sent, 10_000)
+        if len(data) > 4_900_000:  # Anthropic takes images up to 5 MB; photos can pass that as PNG
+            buf = io.BytesIO()
+            sent.convert("RGB").save(buf, format="JPEG", quality=90)
+            media, data = "image/jpeg", base64.b64encode(buf.getvalue()).decode()
+        request = dict(model=self.variant, max_tokens=16000, messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}},
+            {"type": "text", "text": CLAUDE_PROMPT.format(w=w, h=h)}]}])
+        if self.variant in CLAUDE_FALLBACK_MODELS:  # on a safety decline, the API retries on a fallback model
+            request.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        try:
+            resp = _claude_client(self.key).beta.messages.create(**request)
+        except anthropic.AuthenticationError as e:
+            raise HibrError("claude rejected the API key (401). Check it with `hibr key set claude`.") from e
+        except anthropic.PermissionDeniedError as e:
+            raise HibrError(f"claude: this key cannot use {self.variant} (403).") from e
+        except anthropic.NotFoundError as e:
+            raise HibrError(f"claude: unknown model '{self.variant}' (404).") from e
+        except anthropic.RateLimitError as e:
+            raise HibrError("claude: rate limit or quota reached (429). Try again later.") from e
+        except anthropic.APIStatusError as e:
+            raise HibrError(f"claude error {e.status_code}: {e.message}") from e
+        except anthropic.APIConnectionError as e:
+            raise HibrError(f"Could not reach Anthropic: {e}") from e
+        self.last_raw = resp.model_dump(mode="json")
+        if resp.stop_reason == "refusal":
+            raise HibrError("claude declined to read this page")
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        return pixel_lines(text, image.width / w, image.height / h)

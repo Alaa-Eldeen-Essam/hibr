@@ -71,8 +71,9 @@ hibr catalog                          # what you can pull
 hibr pull nuqta                       # shows every file and its size, then asks
 hibr pull tesseract:ar+fr             # any of 100+ languages
 hibr list                             # installed models
-hibr run invoice.pdf -l ar,en         # best installed engine for the languages
+hibr run invoice.pdf -l ar,en         # best installed engine for the languages (and says why it chose it)
 hibr run scan.png -m surya -f md      # pick the engine and the output format
+hibr batch ./scans -r -f md           # every image and PDF in a folder; skips files already done
 hibr compare scan.png -m surya,nuqta,tesseract -l ar,en
 hibr rm nuqta
 ```
@@ -91,7 +92,7 @@ curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/oc
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF** |
+| `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response |
 | `POST /api/compare` | Several engines on the same file |
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
@@ -111,7 +112,10 @@ print(result.to_markdown())  # Markdown (headings from layout-aware engines)
 print(result.to_json())      # lines with boxes and confidences
 ```
 
-`OCR("auto", langs="ar")` picks the best installed engine for the languages.
+`OCR("auto", langs="ar")` picks the best installed engine for the script (Arabic, Latin, CJK or other) and the
+hardware, following the [benchmark](docs/benchmark.md); `ocr.auto_reason` says why. It never picks a cloud engine.
+`OCR(..., keep_raw=True)` keeps each cloud provider's own response in `page.raw`, and
+`ocr.read_region(image, (x1, y1, x2, y2))` re-reads one area of a page.
 
 ## Engines
 
@@ -126,11 +130,15 @@ print(result.to_json())      # lines with boxes and confidences
 | `rapidocr` | Fastest CPU engine (Chinese + English) | Apache-2.0 |
 | `doctr` | Latin-script documents | Apache-2.0 |
 | `gemini` ☁ | Google Gemini with your API key: lines with boxes and labels (default model `gemini-3.1-flash-lite`, about 5 s a page; any other with `gemini:<model>`) | Gemini API terms |
+| `claude` ☁ | Anthropic Claude with your API key (`pip install hibr[claude]`): lines with pixel boxes and labels (default `claude-opus-5-5`, any other with `claude:<model>`) | Anthropic API terms |
+| `openai` ☁ | OpenAI with your API key: any GPT vision model (default `gpt-6.1-terra`, e.g. `openai:gpt-6-luna`) | OpenAI API terms |
+| `openrouter` ☁ | Hundreds of vision models from one OpenRouter key: `openrouter:x-ai/grok-4.7`, `openrouter:qwen/qwen4-max`, … | OpenRouter and model terms |
+| `server` | Your own OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp): `server:<model>`, URL in `HIBR_SERVER_URL` (default Ollama) | the model's licence |
 | `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`). Any Mistral vision chat model reads lines with boxes like Gemini: `mistral:mistral-medium-latest`, `mistral:mistral-small-latest`, `mistral:ministral-8b-latest` | Mistral API terms |
 
 ☁ Cloud engines upload the page to the provider and may cost money. Hibr never picks them on its own (`auto` is
-always local); add a key with `hibr key set gemini` or in the app's Settings, or set `GEMINI_API_KEY` /
-`MISTRAL_API_KEY`.
+always local); add a key with `hibr key set <provider>` or in the app's Settings, or set `GEMINI_API_KEY`,
+`MISTRAL_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`.
 
 Models are stored in `HIBR_HOME` (default `~/.hibr`).
 

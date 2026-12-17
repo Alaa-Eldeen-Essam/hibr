@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, native, setPort, type EngineInfo, type ModelInfo } from "./api";
-import { IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun } from "./components/icons";
+import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun } from "./components/icons";
+import { Batch } from "./views/Batch";
 import { Compare } from "./views/Compare";
 import { Models, PullDialog } from "./views/Models";
 import { Read, type DocState } from "./views/Read";
 import { Settings } from "./views/Settings";
 
 export interface Settings { bin: string; home: string; port: number }
-type View = "read" | "compare" | "models" | "settings";
+type View = "read" | "compare" | "batch" | "models" | "settings";
 
 export interface Ctx {
   engines: EngineInfo[];
@@ -89,7 +90,7 @@ export default function App() {
   };
 
   const nav: [View, string, () => React.ReactElement][] = [
-    ["read", "Read", () => <IconRead />], ["compare", "Compare", () => <IconCompare />],
+    ["read", "Read", () => <IconRead />], ["compare", "Compare", () => <IconCompare />], ["batch", "Batch", () => <IconBatch />],
     ["models", "Models", () => <IconModels />], ["settings", "Settings", () => <IconSettings />],
   ];
 
@@ -117,6 +118,7 @@ export default function App() {
         )}
         {view === "read" && <Read ctx={ctx} doc={readDoc} setDoc={setReadDoc} />}
         {view === "compare" && <Compare ctx={ctx} doc={cmpDoc} setDoc={setCmpDoc} />}
+        {view === "batch" && <Batch ctx={ctx} />}
         {view === "models" && <Models ctx={ctx} />}
         {view === "settings" && <Settings ctx={ctx} />}
       </main>

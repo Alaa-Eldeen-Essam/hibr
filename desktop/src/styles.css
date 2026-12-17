@@ -214,3 +214,29 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .ocr-table th, .ocr-table td { border: 1px solid var(--line-2); padding: 5px 9px; text-align: start; unicode-bidi: plaintext; }
 .ocr-table th { background: var(--panel-2); font-family: var(--ui); font-weight: 700; }
 .ln:has(.ocr-table) { unicode-bidi: normal; }
+
+/* re-read an area */
+.btn.on { color: var(--accent); background: var(--accent-soft); }
+.picker { position: absolute; inset: 0; cursor: crosshair; z-index: 3; }
+.area { position: absolute; border: 2px dashed var(--accent); background: rgba(34, 211, 238, 0.12); z-index: 2; pointer-events: none; }
+.area-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 13px; }
+.area-out { flex-basis: 100%; max-height: 140px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--panel); color: var(--text); font-family: var(--doc); white-space: pre-wrap; unicode-bidi: plaintext; }
+.area-out.err { color: var(--bad); font-family: var(--ui); }
+.ln .redo { float: inline-end; visibility: hidden; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; margin-inline-start: 6px; }
+.ln:hover .redo { visibility: visible; }
+.ln .redo:hover { color: var(--accent); }
+.link { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: inherit; }
+.link.warn b { color: var(--warn); }
+.link:hover { text-decoration: underline; }
+
+/* batch */
+.batch-drop { height: auto; padding: 26px; cursor: pointer; gap: 6px; }
+.batch-list { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.batch-sum { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.batch-sum b { color: var(--text); }
+.batch-row { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.batch-row:last-child { border-bottom: 0; }
+.batch-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-row .note { color: var(--muted); font-size: 12.5px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-row.error .note { color: var(--bad); }
+.area-bar .select { max-width: 240px; }

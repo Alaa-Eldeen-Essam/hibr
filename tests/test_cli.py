@@ -68,3 +68,40 @@ def test_fetch_rejects_bad_checksum(tmp_path):
     with pytest.raises(IOError):
         fetch(spec)
     assert not spec.dest.exists()
+
+
+def test_batch_mirrors_folders_skips_done_and_survives_bad_files(tmp_path, monkeypatch):
+    import shutil
+
+    import hibr.ocr
+    from hibr.result import Line, Page, Result
+
+    class FakeOCR:
+        name = "fake"
+        auto_reason = None
+
+        def __init__(self, *a, **kw):
+            pass
+
+        def read_images(self, images):
+            return Result("fake", ["en"], [Page(0, im.width, im.height, [Line("hello")]) for im in images])
+
+    monkeypatch.setattr(hibr.ocr, "OCR", FakeOCR)
+    src = tmp_path / "scans"
+    (src / "sub").mkdir(parents=True)
+    img = Path(__file__).parent / "data" / "invoice_ar_en.png"
+    shutil.copy(img, src / "a.png")
+    shutil.copy(img, src / "sub" / "b.png")
+    (src / "broken.png").write_text("not an image")
+    (src / "notes.txt").write_text("ignored")
+
+    res = runner.invoke(app, ["batch", str(src), "-r"])
+    assert res.exit_code == 1  # broken.png failed, but the others were written
+    assert (src / "hibr-out" / "a.md").read_text(encoding="utf-8").strip() == "hello"
+    assert (src / "hibr-out" / "sub" / "b.md").exists()
+    assert "2 read" in res.output and "broken.png" in res.output
+
+    res = runner.invoke(app, ["batch", str(src), "-r", "-f", "json"])
+    assert (src / "hibr-out" / "a.json").exists() and "2 read" in res.output
+    res = runner.invoke(app, ["batch", str(src), "-r", "-f", "json"])
+    assert "0 read, 2 already done" in res.output
