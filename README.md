@@ -1,6 +1,11 @@
-# Hibr (حبر)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/hibr-wordmark-dark.svg">
+    <img src="assets/logo/hibr-wordmark-light.svg" alt="Hibr (حبر)" width="420">
+  </picture>
+</p>
 
-**Pull, run and compare OCR models locally. Arabic-first, every language.**
+<p align="center"><b>Pull, run and compare OCR models locally. Arabic-first, every language.</b></p>
 
 > Status: early prototype (Phase 2 of 6). Expect breaking changes.
 
@@ -57,3 +62,8 @@ Hibr grew out of the earlier experiments in
 ## Licence
 
 Apache-2.0. Each engine and model keeps its own licence (see the table above).
+
+## Logo
+
+The logo files are in `assets/logo/` and are rebuilt with `python scripts/build_logo.py`.
+Fonts: Inter and Noto Kufi Arabic (SIL Open Font License), converted to outlines.
