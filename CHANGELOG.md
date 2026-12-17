@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (18 Dec 2026)
 
 - New engines: `claude` (Anthropic SDK; pixel boxes, refusal fallback), `openai`, `openrouter` (Grok, Qwen and
   hundreds more from one key) and `server` for your own OpenAI-compatible server (Ollama, LM Studio, vLLM).
