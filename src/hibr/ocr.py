@@ -22,14 +22,16 @@ class OCR:
     langs:       ISO 639-1 codes, e.g. "ar,en" or ["fr"].
     fix_digits:  clean Arabic-Indic / Western digits (cheap, on by default).
     refine_numbers: re-read number lines from enhanced crops (slower, more accurate).
+    layout:      label lines and fix the reading order with the layout model (`hibr pull paddle-layout`).
     device:      "auto", "cpu" or "cuda".
     """
 
     def __init__(self, engine: str = "auto", langs="en", *, fix_digits: bool = True,
-                 refine_numbers: bool = False, device: str = "auto"):
+                 refine_numbers: bool = False, layout: bool = False, device: str = "auto"):
         self.langs = languages.normalize(langs)
         self.fix_digits = fix_digits
         self.refine_numbers = refine_numbers
+        self.layout = layout
         self.engine: Engine = self._pick(engine.lower(), device)
 
     def _pick(self, name: str, device: str) -> Engine:
@@ -63,6 +65,10 @@ class OCR:
         for i, image in enumerate(images):
             t = time.perf_counter()
             page = Page(index=i, width=image.width, height=image.height, lines=self.engine.read_image(image))
+            if self.layout and not self.engine.layout_aware:
+                from .postprocess.layout import apply_layout
+
+                apply_layout(page, image)
             if self.fix_digits:
                 normalize_page(page)
             if self.refine_numbers:

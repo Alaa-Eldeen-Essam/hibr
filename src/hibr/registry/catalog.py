@@ -256,36 +256,49 @@ class EasyOCRPackage(Package):
 
 PADDLE_CODES = {"zh": "ch", "zh-tw": "chinese_cht", "ja": "japan", "ko": "korean"}
 
+# Extra Paddle model sets beyond the per-language detector + recogniser.
+PADDLE_SETS = {
+    "paddle-server": (["PP-OCRv5_server_det", "PP-OCRv5_server_rec"],
+                      "PaddleOCR server models: most accurate Chinese, English and Japanese (use paddle:server)"),
+    "paddle-fix": (["PP-LCNet_x1_0_doc_ori", "PP-LCNet_x1_0_textline_ori", "UVDoc"],
+                   "Turn and straighten photos: page orientation, text-line orientation, unwarping (use paddle:fix)"),
+    "paddle-layout": (["PP-DocLayoutV3"],
+                      "Layout model: titles, headers, tables, figures and reading order for every engine (--layout)"),
+    "paddle-vl": (["PaddleOCR-VL-1.5", "PP-DocLayoutV3"],
+                  "PaddleOCR-VL 1.5: 0.9B vision-language document parser (needs paddlex[ocr])"),
+}
 
-def paddle_model_names(lang: str) -> tuple[str, str]:
+
+def paddle_model_names(lang: str, version: str | None = None) -> tuple[str, str]:
     from paddleocr._pipelines.ocr import PaddleOCR
 
-    det, rec = PaddleOCR._get_ocr_model_names(None, PADDLE_CODES.get(lang, lang), None)
+    det, rec = PaddleOCR._get_ocr_model_names(None, PADDLE_CODES.get(lang, lang), version)
     if not det:
-        raise HibrError(f"PaddleOCR has no model for '{lang}'")
+        raise HibrError(f"PaddleOCR has no {version or ''} model for '{lang}'".replace("  ", " "))
     return det, rec
 
 
-class PaddlePackage(Package):
+def paddle_model_dir(model: str) -> Path:
+    return config.home() / "paddle" / "official_models" / model
+
+
+class PaddleModels(Package):
+    """Any list of PaddleX models, fetched from huggingface.co/PaddlePaddle/<model>."""
     engine = "paddle"
     licence = "Apache-2.0"
 
-    def __init__(self, langs: list[str]):
-        if len(langs) != 1:
-            raise HibrError("paddle packs hold one language: e.g. `hibr pull paddle:ar`")
-        self.lang = langs[0]
-        self.name = f"paddle:{self.lang}"
-        self.models = paddle_model_names(self.lang)
-        self.description = "PaddleOCR detector + recogniser: " + " + ".join(self.models)
+    def __init__(self, name: str, models: list[str], description: str, shared: int = 0):
+        self.name, self.models, self.description = name, models, description
+        self.shared = shared  # how many leading models other packages also use (kept on remove)
         self.dir = config.home() / "paddle" / "official_models"
 
     def _files(self, model: str) -> list[dict]:
-        return [f for f in http_json(f"https://huggingface.co/api/models/PaddlePaddle/{model}/tree/main")
+        return [f for f in http_json(f"https://huggingface.co/api/models/PaddlePaddle/{model}/tree/main?recursive=true")
                 if f["type"] == "file" and not f["path"].startswith(".") and f["path"].lower() != "readme.md"]
 
     def paths(self):
-        # Offline marker: every Paddle model folder holds an inference.yml.
-        return [self.dir / m / "inference.yml" for m in self.models]
+        # Offline marker: every PaddleX model folder holds an inference.yml (VL models: config.json).
+        return [self.dir / m / ("config.json" if "-VL" in m else "inference.yml") for m in self.models]
 
     def specs(self):
         out = []
@@ -298,11 +311,25 @@ class PaddlePackage(Package):
         return out
 
     def disk_size(self):
-        return sum(p.stat().st_size for m in self.models for p in (self.dir / m).rglob("*") if p.is_file())
+        return sum(p.stat().st_size for m in self.models if (self.dir / m).exists()
+                   for p in (self.dir / m).rglob("*") if p.is_file())
 
     def remove(self):
-        # Detection models are shared across languages: remove only the recogniser.
-        shutil.rmtree(self.dir / self.models[1], ignore_errors=True)
+        for m in self.models[self.shared:]:
+            shutil.rmtree(self.dir / m, ignore_errors=True)
+
+
+class PaddlePackage(PaddleModels):
+    """paddle:<lang> (detector + recogniser for one language); paddle-v3:<lang> for the older PP-OCRv3 models."""
+
+    def __init__(self, langs: list[str], version: str | None = None):
+        if len(langs) != 1:
+            raise HibrError("paddle packs hold one language: e.g. `hibr pull paddle:ar`")
+        self.lang = langs[0]
+        det, rec = paddle_model_names(self.lang, version)
+        prefix = "paddle-v3" if version == "PP-OCRv3" else "paddle"
+        super().__init__(f"{prefix}:{self.lang}", [det, rec], "PaddleOCR detector + recogniser: " + f"{det} + {rec}",
+                         shared=1)  # detection models are shared across languages
 
 
 # ------------------------------------------------------------------ docTR (Mindee)
@@ -340,6 +367,13 @@ def resolve(name: str) -> Package:
         return LlamaCppPackage()
     if base == "doctr":
         return DocTRPackage()
+    if name in PADDLE_SETS:
+        models, description = PADDLE_SETS[name]
+        return PaddleModels(name, models, description, shared=1 if name == "paddle-vl" else 0)
+    if base == "paddle-v3":
+        if not tag:
+            raise HibrError("Name a language: e.g. `hibr pull paddle-v3:ar`")
+        return PaddlePackage(normalize(tag), "PP-OCRv3")
     if base in ("tesseract", "easyocr", "paddle"):
         if not tag:
             raise HibrError(f"Name a language: e.g. `hibr pull {base}:ar`")
@@ -358,6 +392,11 @@ CATALOG = [
     ("paddle:<lang>", "PaddleOCR, 80+ languages, e.g. paddle:ar, paddle:fr", "~0.07-0.2 GB"),
     ("easyocr:<langs>", "EasyOCR, 80+ languages, mixed scripts, e.g. easyocr:ar,en", "~0.1-0.3 GB"),
     ("tesseract:<langs>", "Tesseract data, 100+ languages, e.g. tesseract:ar+en", "~1-20 MB each"),
+    ("paddle-server", "PaddleOCR server models, most accurate zh/en/ja (paddle:server)", "~0.17 GB"),
+    ("paddle-fix", "Turn and straighten phone photos (paddle:fix)", "~0.04 GB"),
+    ("paddle-layout", "Layout + reading order for every engine (--layout)", "~0.13 GB"),
+    ("paddle-vl", "PaddleOCR-VL 1.5 document parser, 0.9B (needs paddlex[ocr])", "~1.9 GB"),
+    ("paddle-v3:<lang>", "Older PP-OCRv3 models, e.g. paddle-v3:ar", "~0.01 GB"),
     ("doctr", "docTR (Latin scripts)", "~0.13 GB"),
 ]
 
@@ -380,9 +419,23 @@ def installed_packages() -> list[Package]:
     if tess.exists():
         for f in sorted(tess.glob("*.traineddata")):
             found.append(TesseractPackage([inv.get(f.stem, f.stem)]))
+    for set_name, (models, description) in PADDLE_SETS.items():
+        pkg = PaddleModels(set_name, models, description)
+        if pkg.installed():
+            found.append(pkg)
+    set_models = {m for models, _ in PADDLE_SETS.values() for m in models}
     paddle_dir = home / "paddle" / "official_models"
     if paddle_dir.exists():
-        for model in sorted(p.name for p in paddle_dir.iterdir() if p.is_dir() and "_rec" in p.name):
+        for model in sorted(p.name for p in paddle_dir.iterdir() if p.is_dir() and "_PP-OCRv3_" in p.name):
+            lang = _paddle_lang_for(model)
+            try:
+                pkg = PaddlePackage([lang], "PP-OCRv3") if lang else None
+            except HibrError:
+                pkg = None
+            if pkg and pkg.installed() and pkg.name not in {p.name for p in found}:
+                found.append(pkg)
+        for model in sorted(p.name for p in paddle_dir.iterdir()
+                            if p.is_dir() and "_rec" in p.name and p.name not in set_models and "_PP-OCRv3_" not in p.name):
             lang = _paddle_lang_for(model)
             if lang:
                 try:

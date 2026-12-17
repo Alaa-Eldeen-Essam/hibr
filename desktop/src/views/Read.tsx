@@ -15,6 +15,8 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [engine, setEngine] = useState("auto");
   const [langs, setLangs] = useState<string[]>(["ar", "en"]);
   const [refine, setRefine] = useState(false);
+  const [layout, setLayout] = useState(false);
+  const hasLayout = ctx.models.some((m) => m.name === "paddle-layout");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [page, setPage] = useState(0);
@@ -44,7 +46,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setBusy(true);
     setError(null);
     try {
-      const result = await api.ocr(file, file.name, { engine, langs: langs.join(","), refine_numbers: refine });
+      const result = await api.ocr(file, file.name, { engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout });
       setDoc({ file, preview, result });
       ctx.toast(`Read ${result.pages.length} page(s) with ${result.engine} in ${result.seconds.toFixed(1)} s`);
     } catch (e) {
@@ -94,6 +96,10 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
         <LangPicker value={langs} onChange={setLangs} />
         <label className="toggle" title="Re-read lines with numbers from enhanced crops (slower, fixes digits)">
           <input type="checkbox" checked={refine} onChange={(e) => setRefine(e.target.checked)} /> Refine numbers
+        </label>
+        <label className="toggle" title={hasLayout ? "Label titles, headers and tables, and fix the reading order" : "Pull paddle-layout in Models to enable"}
+               style={{ opacity: hasLayout ? 1 : 0.5 }}>
+          <input type="checkbox" disabled={!hasLayout} checked={layout && hasLayout} onChange={(e) => setLayout(e.target.checked)} /> Layout
         </label>
         <div className="spacer" />
         <button className="btn primary" disabled={!doc.file || busy || !langs.length} onClick={() => run()}>

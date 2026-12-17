@@ -57,7 +57,7 @@ export const api = {
   plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
   remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),
   preview: (file: Blob, name: string) => call<Preview>("/api/preview", { method: "POST", body: form(file, name, {}) }),
-  ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; pages?: string }) =>
+  ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "json" }) }),
   ocrPdf: (file: Blob, name: string, o: { engine: string; langs: string }) =>
     call<Blob>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "pdf" }) }),

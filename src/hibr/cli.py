@@ -170,6 +170,7 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         out: Optional[Path] = typer.Option(None, "--out", "-o", help="Write to a file instead of the screen"),
         pages: Optional[str] = typer.Option(None, "--pages", "-p", help="PDF pages, e.g. 1-3,5"),
         refine_numbers: bool = typer.Option(False, "--refine-numbers", help="Re-read lines with numbers (slower)"),
+        layout: bool = typer.Option(False, "--layout", help="Label lines and fix reading order (needs paddle-layout)"),
         device: str = typer.Option("auto", "--device", help="auto | cpu | cuda")):
     """OCR an image or PDF."""
     from .errors import HibrError
@@ -179,7 +180,7 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         _fail("--format pdf needs --out file.pdf")
     try:
         with err.status("Loading engine ..."):
-            ocr = OCR(model, langs=lang, refine_numbers=refine_numbers, device=device)
+            ocr = OCR(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device)
         with err.status(f"Reading with {ocr.name} ..."):
             from .inputs import load_pages
 

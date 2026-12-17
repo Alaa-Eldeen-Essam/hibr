@@ -2,6 +2,7 @@
 
 Run: pytest -m slow   (set HIBR_HOME to where the models are)
 """
+import os
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,8 @@ LANGS = {"rapidocr": "en", "doctr": "en", "paddle": "ar", "nuqta": "ar"}
 
 
 def _engine(name):
+    if name == "paddle-vl" and not os.environ.get("HIBR_TEST_VL"):
+        pytest.skip("paddle-vl takes ~11 min per page on CPU; set HIBR_TEST_VL=1 to run it")
     try:
         return OCR(name, langs=LANGS.get(name, "ar,en"))
     except HibrError as e:
@@ -38,3 +41,32 @@ def test_arabic_words(name):
     text = _engine(name).read(IMG).text
     found = [w for w in ARABIC_WORDS if w in text]
     assert len(found) >= 2, text
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("model,langs", [("paddle:server", "en"), ("paddle:v3", "ar"), ("paddle:fix", "ar")])
+def test_paddle_variants(model, langs):
+    text = _engine_for(model, langs).read(IMG).text
+    assert "2025-117" in text  # paddle:v3 (older models) drops letters, e.g. "nvoice No. 2025-117"
+
+
+@pytest.mark.slow
+def test_layout_labels_and_order():
+    try:
+        r = OCR("tesseract", langs="ar,en", layout=True).read(SAMPLE)
+    except HibrError as e:
+        pytest.skip(str(e))
+    labels = [l.label for l in r.pages[0].lines]
+    assert "Table" in labels and "PageHeader" in labels
+    texts = [l.text for l in r.pages[0].lines]
+    assert texts.index(next(t for t in texts if "Thank you" in t)) > texts.index(next(t for t in texts if "Stapler" in t))
+
+
+def _engine_for(model, langs):
+    try:
+        return OCR(model, langs=langs)
+    except HibrError as e:
+        pytest.skip(str(e))
+
+
+SAMPLE = Path(__file__).parent.parent / "desktop" / "public" / "sample-invoice.png"

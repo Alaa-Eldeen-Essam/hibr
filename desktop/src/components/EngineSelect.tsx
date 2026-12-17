@@ -1,6 +1,12 @@
 import type { EngineInfo, ModelInfo } from "../api";
 
-const VARIANTS: Record<string, string[]> = { nuqta: ["nuqta:0.8b-q8", "nuqta:4b"], surya: ["surya:2.5-f16"] };
+// Engine variant -> the model package it needs (shown only when that package is pulled).
+const VARIANTS: Record<string, [string, (pulled: Set<string>) => boolean][]> = {
+  nuqta: [["nuqta:0.8b-q8", (p) => p.has("nuqta:0.8b-q8")], ["nuqta:4b", (p) => p.has("nuqta:4b")]],
+  surya: [["surya:2.5-f16", (p) => p.has("surya:2.5-f16")]],
+  paddle: [["paddle:server", (p) => p.has("paddle-server")], ["paddle:fix", (p) => p.has("paddle-fix")],
+           ["paddle:v3", (p) => [...p].some((n) => n.startsWith("paddle-v3:"))]],
+};
 
 /** Engines whose Python package is installed, plus any extra model sizes that are pulled. */
 export function engineOptions(engines: EngineInfo[], models: ModelInfo[]) {
@@ -8,7 +14,7 @@ export function engineOptions(engines: EngineInfo[], models: ModelInfo[]) {
   const out: { value: string; label: string }[] = [{ value: "auto", label: "Auto · best for the languages" }];
   for (const e of engines.filter((e) => e.installed)) {
     out.push({ value: e.name, label: e.name });
-    for (const v of VARIANTS[e.name] ?? []) if (pulled.has(v)) out.push({ value: v, label: v });
+    for (const [v, ok] of VARIANTS[e.name] ?? []) if (ok(pulled)) out.push({ value: v, label: v });
   }
   return out;
 }

@@ -100,3 +100,51 @@ class Nuqta(Engine):
     def read_image(self, image):
         text = get_server(self.package).chat(image, self.prompt)
         return [Line(l.strip()) for l in text.splitlines() if l.strip()]
+
+
+class PaddleVL(Engine):
+    name = "paddle-vl"
+    description = "PaddleOCR-VL 1.5: layout + text, tables and formulas in one 0.9B model, 100+ languages (slow on CPU)"
+    modules = ("paddleocr",)
+    layout_aware = True
+    licence = "Apache-2.0"
+
+    def check(self):
+        super().check()
+        from paddlex.utils.deps import is_extra_available
+
+        from ..errors import EngineNotInstalled, ModelNotInstalled
+        from ..registry.catalog import PADDLE_SETS, PaddleModels
+
+        if not is_extra_available("ocr"):
+            raise EngineNotInstalled(self.name, 'PaddleOCR-VL needs: pip install "paddlex[ocr]"')
+        if not PaddleModels("paddle-vl", *PADDLE_SETS["paddle-vl"]).installed():
+            raise ModelNotInstalled("paddle-vl")
+
+    def read_image(self, image):
+        import numpy as np
+
+        from ..registry.catalog import paddle_model_dir
+
+        if not hasattr(self, "_vl"):
+            from paddleocr import PaddleOCRVL
+
+            self._vl = PaddleOCRVL(
+                vl_rec_model_name="PaddleOCR-VL-1.5-0.9B", vl_rec_model_dir=str(paddle_model_dir("PaddleOCR-VL-1.5")),
+                layout_detection_model_name="PP-DocLayoutV3",
+                layout_detection_model_dir=str(paddle_model_dir("PP-DocLayoutV3")),
+                use_doc_orientation_classify=False, use_doc_unwarping=False)
+        res = self._vl.predict(np.asarray(image.convert("RGB"))[:, :, ::-1])[0]
+        from ..postprocess.layout import LABELS
+
+        lines = []
+        for block in res["parsing_res_list"]:
+            get = (lambda k: block.get(k)) if isinstance(block, dict) else (lambda k: getattr(block, k, None))
+            content = get("block_content") or get("content") or ""
+            text = html_to_text(content) if "<" in content else content.strip()
+            bbox = get("block_bbox") or get("bbox")
+            label = get("block_label") or get("label") or "text"
+            if text:
+                lines.append(Line(text, tuple(float(v) for v in bbox) if bbox is not None else None, None,
+                                  LABELS.get(label, label)))
+        return lines

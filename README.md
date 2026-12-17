@@ -90,13 +90,18 @@ print(result.to_json())      # lines with boxes and confidences
 |---|---|---|
 | `surya` | Layout + reading order + text, 90+ languages | Code Apache-2.0, weights modified OpenRAIL-M |
 | `nuqta` | Arabic, keeps visible tashkeel | Apache-2.0 |
-| `paddle` | 80+ languages, fast | Apache-2.0 |
+| `paddle` | 80+ languages, fast. Variants: `paddle:server` (best zh/en/ja), `paddle:fix` (turn and straighten photos), `paddle:v3` | Apache-2.0 |
+| `paddle-vl` | PaddleOCR-VL 1.5: layout, tables and formulas in one 0.9B model. Needs `paddlex[ocr]`; very slow on CPU (11 min for one page in our test) | Apache-2.0 |
 | `easyocr` | 80+ languages, mixed scripts in one pass | Apache-2.0 |
 | `tesseract` | 100+ languages, fastest | Apache-2.0 |
 | `rapidocr` | Fastest CPU engine (Chinese + English) | Apache-2.0 |
 | `doctr` | Latin-script documents | Apache-2.0 |
 
 Models are stored in `HIBR_HOME` (default `~/.hibr`).
+
+**Layout for every engine:** `hibr pull paddle-layout`, then `hibr run scan.pdf --layout` (or the Layout switch in
+the app). PP-DocLayoutV3 labels titles, headers, tables and figures, and puts the lines in reading order; pages that
+are mostly Arabic, Persian, Hebrew or Urdu are read right to left.
 
 Hibr grew out of the earlier experiments in
 [Tessract_OCR_PDF](https://github.com/Alaa-Eldeen-Essam/Tessract_OCR_PDF).

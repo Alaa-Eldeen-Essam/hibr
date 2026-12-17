@@ -67,37 +67,57 @@ class Tesseract(Engine):
 
 class Paddle(Engine):
     name = "paddle"
-    description = "PaddleOCR 3 (PP-OCRv5/v6): 80+ languages, strong layout, one script per model"
+    description = "PaddleOCR 3 (PP-OCRv5/v6): 80+ languages; variants paddle:server, paddle:v3, paddle:fix"
     modules = ("paddleocr",)
     licence = "Apache-2.0"
-    # Hibr code -> PaddleOCR code where they differ.
-    _codes = {"zh": "ch", "zh-tw": "chinese_cht", "ja": "japan", "ko": "korean"}
+    VARIANTS = {"server", "v3", "fix"}  # combine with '+', e.g. paddle:server+fix
 
     def check(self):
         super().check()
-        # One recognition model per script: use the first non-English language (its models read Latin too).
-        primary = next((l for l in self.langs if l != "en"), "en")
-        self.lang_arg = self._codes.get(primary, primary)
-        if len([l for l in self.langs if l != "en"]) > 1:
-            raise UnsupportedLanguage(f"paddle reads one script at a time; got {self.langs}")
-        from ..registry.catalog import PaddlePackage
+        from ..registry.catalog import PADDLE_SETS, PaddleModels, PaddlePackage, paddle_model_dir
 
-        pkg = PaddlePackage([primary])
+        tokens = {t for t in (self.variant or "").split("+") if t}
+        if tokens - self.VARIANTS:
+            raise UnsupportedLanguage(f"unknown paddle variant {sorted(tokens - self.VARIANTS)}; use server, v3 or fix")
+        others = [l for l in self.langs if l != "en"]
+        if len(others) > 1:
+            raise UnsupportedLanguage(f"paddle reads one script at a time; got {self.langs}")
+        primary = others[0] if others else "en"
+        if "server" in tokens:
+            if primary not in ("en", "zh", "zh-tw", "ja"):
+                raise UnsupportedLanguage("paddle:server reads Chinese, English and Japanese")
+            pkg = PaddleModels("paddle-server", *PADDLE_SETS["paddle-server"])
+        else:
+            pkg = PaddlePackage([primary], "PP-OCRv3" if "v3" in tokens else None)
         if not pkg.installed():
             raise ModelNotInstalled(pkg.name)
+        det, rec = pkg.models
+        # Explicit names and folders: PaddleOCR never picks (or downloads) a model on its own.
+        self.kwargs = dict(text_detection_model_name=det, text_detection_model_dir=str(paddle_model_dir(det)),
+                           text_recognition_model_name=rec, text_recognition_model_dir=str(paddle_model_dir(rec)),
+                           use_doc_orientation_classify=False, use_doc_unwarping=False, use_textline_orientation=False)
+        self.fix = "fix" in tokens
+        if self.fix:
+            fix = PaddleModels("paddle-fix", *PADDLE_SETS["paddle-fix"])
+            if not fix.installed():
+                raise ModelNotInstalled("paddle-fix")
+            ori, line_ori, unwarp = fix.models
+            self.kwargs.update(use_doc_orientation_classify=True, use_doc_unwarping=True, use_textline_orientation=True,
+                               doc_orientation_classify_model_name=ori,
+                               doc_orientation_classify_model_dir=str(paddle_model_dir(ori)),
+                               textline_orientation_model_name=line_ori,
+                               textline_orientation_model_dir=str(paddle_model_dir(line_ori)),
+                               doc_unwarping_model_name=unwarp, doc_unwarping_model_dir=str(paddle_model_dir(unwarp)))
 
     def read_image(self, image):
         if not hasattr(self, "_ocr"):
             from paddleocr import PaddleOCR
 
-            self._ocr = PaddleOCR(lang=self.lang_arg, use_doc_orientation_classify=False,
-                                  use_doc_unwarping=False, use_textline_orientation=False,
-                                  device="gpu" if self._paddle_gpu() else "cpu")
+            self._ocr = PaddleOCR(device="gpu" if self._paddle_gpu() else "cpu", **self.kwargs)
         res = self._ocr.predict(np.asarray(image)[:, :, ::-1])[0]  # Paddle expects BGR
-        boxes = res.get("rec_boxes")
+        boxes = None if self.fix else res.get("rec_boxes")  # after straightening, boxes no longer match the page
         return [Line(t, tuple(float(v) for v in boxes[i][:4]) if boxes is not None else None, float(s))
                 for i, (t, s) in enumerate(zip(res["rec_texts"], res["rec_scores"])) if t.strip()]
-
 
     def _paddle_gpu(self) -> bool:
         import paddle

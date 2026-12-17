@@ -210,6 +210,7 @@ async def ocr(file: UploadFile = File(...),
               pages: Optional[str] = Form(None),
               refine_numbers: bool = Form(False),
               fix_digits: bool = Form(True),
+              layout: bool = Form(False),
               device: str = Form("auto")):
     """OCR an image or PDF. format: json (text + markdown + lines with boxes) | text | md | pdf (searchable)."""
     data = await _upload_bytes(file)
@@ -217,7 +218,7 @@ async def ocr(file: UploadFile = File(...),
         images = load_pages(data, _pages(pages))
         reader, lock = _engine(engine, langs, device)
         with lock:
-            reader.refine_numbers, reader.fix_digits = refine_numbers, fix_digits
+            reader.refine_numbers, reader.fix_digits, reader.layout = refine_numbers, fix_digits, layout
             result = reader.read_images(images)
         if format == "pdf":
             from .pdf import searchable_pdf
