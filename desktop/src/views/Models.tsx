@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { api, ApiError, formatBytes, type CatalogItem, type PullPlan } from "../api";
 import { IconSave, IconTrash, IconX } from "../components/icons";
+import { LangPicker } from "../components/LangPicker";
+import { langName } from "../languages";
 import type { Ctx } from "../App";
 
 export function Models({ ctx }: { ctx: Ctx }) {
   const [catalog, setCatalog] = useState<CatalogItem[] | null>(null);
-  const [langFor, setLangFor] = useState<Record<string, string>>({});
+  const [langFor, setLangFor] = useState<Record<string, string[]>>({});
+  const [openList, setOpenList] = useState<string | null>(null);
   if (catalog === null) api.catalog().then(setCatalog).catch(() => setCatalog([]));
   const total = ctx.models.reduce((a, m) => a + m.size, 0);
 
@@ -47,21 +50,41 @@ export function Models({ ctx }: { ctx: Ctx }) {
         <div className="section-title"><h2>Get more models</h2><span className="hint">Hibr shows every file and its size before anything downloads.</span></div>
         <div className="catalog">
           {(catalog ?? []).map((c) => {
-            const template = c.name.includes("<");
             const base = c.name.split(":")[0];
-            const name = template ? `${base}:${langFor[c.name] ?? ""}` : c.name;
-            const installed = ctx.models.some((m) => m.name === c.name);
+            const chosen = langFor[c.name] ?? [];
+            const name = c.pick ? `${base}:${chosen.join(c.join || ",")}` : c.name;
+            const installed = ctx.models.some((m) => m.name === name);
+            const list = Array.isArray(c.langs) ? c.langs : null;
             return (
               <div key={c.name} className="model-card">
                 <span className="name">{c.name}</span>
-                <p>{c.description}</p>
+                <p>{c.note || c.description}</p>
+                <div className="facts">
+                  {list && list.length <= 4 && <span className="fact">Reads {list.map(langName).join(", ")}</span>}
+                  {list && list.length > 4 && (
+                    <button className="fact link" onClick={() => setOpenList(openList === c.name ? null : c.name)}>
+                      {list.length} languages · {openList === c.name ? "hide" : "see all"}
+                    </button>
+                  )}
+                  {typeof c.langs === "string" && <span className="fact">{c.langs}</span>}
+                  {c.langs !== null && <span className="fact">{c.boxes ? (c.layout ? "Boxes + layout" : "Boxes") : "Plain text, no boxes"}</span>}
+                  <span className="fact">{c.hardware}</span>
+                  {c.licence && <span className="fact" title="Licence">{c.licence}</span>}
+                </div>
+                {list && openList === c.name && (
+                  <div className="lang-list">{list.map((code) => langName(code)).sort().join(" · ")}</div>
+                )}
+                {c.pick && list && (
+                  <div className="pick">
+                    <LangPicker value={chosen} allowed={list} single={c.pick === "one"}
+                                onChange={(v) => setLangFor({ ...langFor, [c.name]: v })}
+                                placeholder={c.pick === "one" ? "Choose a language" : "Choose languages"}
+                                hint={c.pick === "one" ? "One language per download." : "Pick every language in your documents."} />
+                  </div>
+                )}
                 <div className="foot">
                   <span className="size">{c.size}</span>
-                  {template && (
-                    <input className="input" placeholder={base === "easyocr" ? "ar,en" : "ar"} value={langFor[c.name] ?? ""}
-                           onChange={(e) => setLangFor({ ...langFor, [c.name]: e.target.value.trim() })} />
-                  )}
-                  <button className="btn" disabled={installed || (template && !langFor[c.name])} onClick={() => ctx.pull(name)}>
+                  <button className="btn" disabled={installed || (!!c.pick && !chosen.length)} onClick={() => ctx.pull(name)}>
                     {installed ? "Installed" : <><IconSave /> Pull</>}
                   </button>
                 </div>

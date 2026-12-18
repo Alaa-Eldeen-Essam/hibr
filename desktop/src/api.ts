@@ -8,7 +8,14 @@ export interface EngineInfo { name: string; installed: boolean; description: str
 export interface ModelServer { url: string; source: string; reachable: boolean; models: string[]; error: string | null; key_set: boolean }
 export interface KeyStatus { provider: string; name: string; set: boolean; masked: string | null; source: string | null; get_key_url: string }
 export interface ModelInfo { name: string; engine: string; size: number; licence: string }
-export interface CatalogItem { name: string; description: string; size: string }
+export interface CatalogItem {
+  name: string; description: string; size: string; licence: string;
+  /** Language codes it reads, a short text when it detects the language itself, or null for helpers. */
+  langs: string[] | string | null;
+  /** The name needs languages: "one" (paddle:ar) or "many" joined with `join` (easyocr:ar,en). */
+  pick: "one" | "many" | null; join: string;
+  boxes: boolean; layout: boolean; hardware: string; note: string;
+}
 export interface PlanFile { file: string; size: number | null; installed: boolean; source: string }
 export interface PullPlan { name: string; description: string; licence: string; installed: boolean; download_bytes: number; files: PlanFile[] }
 export interface PreviewPage { width: number; height: number; ocr_width: number; ocr_height: number; png: string }
@@ -106,6 +113,13 @@ export const api = {
 // ---------------------------------------------------------------- native (Tauri) bridge
 
 export const inTauri = () => "__TAURI_INTERNALS__" in window;
+
+/** Open a web page in the user's own browser (the app window never navigates away). */
+export async function openLink(url: string) {
+  if (!inTauri()) { window.open(url, "_blank", "noopener"); return; }
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(url);
+}
 
 export async function native<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (!inTauri()) return null;

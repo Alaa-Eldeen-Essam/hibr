@@ -182,7 +182,14 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .model-card p { margin: 0; color: var(--muted); font-size: 13px; flex: 1; }
 .model-card .foot { display: flex; align-items: center; gap: 8px; }
 .model-card .foot .size { color: var(--faint); font-size: 12.5px; margin-inline-end: auto; }
-.model-card .input { width: 90px; height: 32px; }
+.model-card .facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.model-card .fact { font-size: 12px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
+.model-card .fact.link { cursor: pointer; color: var(--accent); font: inherit; font-size: 12px; }
+.model-card .lang-list { font-size: 12.5px; color: var(--muted); max-height: 140px; overflow: auto; line-height: 1.6; }
+.model-card .pick .pop-wrap, .model-card .pick .pop-wrap > .btn { width: 100%; }
+.model-card .pick .pop-wrap > .btn { justify-content: flex-start; }
+.model-card .pick .pop-wrap > .btn svg:last-child { margin-inline-start: auto; }
+.model-card .pick .pop { width: 100%; max-height: 320px; overflow: auto; }
 
 /* modal */
 .scrim { position: fixed; inset: 0; background: rgba(5, 8, 20, 0.6); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 50; }

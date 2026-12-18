@@ -140,6 +140,7 @@ fn save_bytes(path: String, data: Vec<u8>) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(Server::default())
         .invoke_handler(tauri::generate_handler![defaults, start_server, stop_server, save_bytes])
         .build(tauri::generate_context!())

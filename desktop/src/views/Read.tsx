@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, cloudConsent, rebuild, saveFile, type BBox, type Line, type OcrResult, type Preview } from "../api";
+import { api, ApiError, cloudConsent, rebuild, saveFile, type BBox, type EngineInfo, type Line, type OcrResult, type Preview } from "../api";
 import { DropZone, sampleFile, ACCEPT } from "../components/DropZone";
 import { EngineSelect } from "../components/EngineSelect";
 import { LangPicker } from "../components/LangPicker";
 import { IconCopy, IconPlay, IconSave, IconUpload } from "../components/icons";
 import { LineText } from "../components/LineText";
 import type { Ctx } from "../App";
+import { langName } from "../languages";
 
 export interface DocState { file: File | null; preview: Preview | null; result: OcrResult | null }
 
@@ -60,6 +61,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   }
 
   const cloud = ctx.engines.find((e) => e.name === engine.split(":")[0])?.cloud ?? false;
+  const unread = unreadLangs(engine, langs, ctx.engines);
 
   async function run(file = doc.file, preview = doc.preview) {
     if (!file || !cloudConsent(engine, ctx.engines)) return;
@@ -227,6 +229,15 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
       </div>
 
       <div className="content">
+        {unread.length > 0 && (
+          <div className="banner info">
+            <div className="grow">
+              <b>{engine}</b> can't read {unread.map(langName).join(", ")}. Pick another engine, or <b>auto</b> to let Hibr choose.
+              Models lists what each engine reads.
+            </div>
+            <button className="btn" onClick={() => setEngine("auto")}>Use auto</button>
+          </div>
+        )}
         {error && (
           <div className="banner err">
             <div className="grow">{error.message}</div>
@@ -375,4 +386,12 @@ function SaveMenu({ disabled, onSave }: { disabled: boolean; onSave: (k: "txt" |
       )}
     </div>
   );
+}
+
+/** The chosen languages this engine has no model for (empty for auto, cloud and multi-language engines). */
+export function unreadLangs(engine: string, langs: string[], engines: EngineInfo[]): string[] {
+  const [base, variant] = engine.split(":");
+  const known = base === "paddle" && variant?.split("+").includes("server") ? ["en", "zh", "zh-tw", "ja"]
+    : engines.find((e) => e.name === base)?.languages;
+  return Array.isArray(known) ? langs.filter((l) => !known.includes(l)) : [];
 }

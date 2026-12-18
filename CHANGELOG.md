@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.4 (18 Dec 2026)
+
+- Model cards in the app show what each model reads (languages, with the full list one click away), whether it
+  returns boxes or plain text, the hardware it wants and its licence. Paddle, EasyOCR and Tesseract packs are chosen
+  from a searchable list of the languages they support, instead of typing codes. `GET /api/catalog` returns these
+  facts and `GET /api/engines` the real language lists.
+- Read warns when the chosen engine can't read one of the chosen languages, with a button to switch to `auto`.
+- Settings: links to the user guide, the local API docs and the issue tracker open in your browser; so do the "Get a key"
+  links.
+- `paddle:sr` reads Serbian in Cyrillic.
+- CLI: `hibr languages <engine>` lists the languages one engine reads, by name, with their codes; `hibr engines`
+  shows how many. `-h` works as well as `--help`, and the main help ends with first steps and a link to the guide.
+- README: the install steps explain each extra and what `[all]` does and does not include.
+
 ## 0.2.3 (18 Dec 2026)
 
 - `auto` reads Chinese (alone or with Latin-script languages) with `rapidocr` first: in the new benchmark it matches

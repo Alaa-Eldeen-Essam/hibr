@@ -5,6 +5,7 @@
     hibr list                    installed models
     hibr rm nuqta:4b             delete a model
     hibr engines                 engines and whether they are ready
+    hibr languages paddle        the languages one engine reads
     hibr run scan.pdf -l ar,en   OCR a file
     hibr compare scan.png -m surya,tesseract -l ar
 """
@@ -23,8 +24,12 @@ for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252 an
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(encoding="utf-8")
 
-app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode="rich",
-                  help="[bold]Hibr (حبر)[/]: pull, run and compare OCR models locally.")
+HELP = dict(help_option_names=["-h", "--help"])
+app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode="rich", context_settings=HELP,
+                  help="[bold]Hibr (حبر)[/]: pull, run and compare OCR models locally.",
+                  epilog="Start: [cyan]hibr engines[/] · [cyan]hibr catalog[/] · [cyan]hibr pull nuqta[/] · "
+                         "[cyan]hibr run scan.pdf -l ar,en[/]. Help for one command: [cyan]hibr run -h[/]. "
+                         "Guide: https://github.com/Alaa-Eldeen-Essam/hibr#readme")
 console = Console(highlight=False)
 err = Console(stderr=True, highlight=False)
 
@@ -146,12 +151,36 @@ def engines():
 
     t = Table("engine", "ready", "languages", "licence", "about", box=None, header_style="bold")
     for e in list_engines():
-        langs = e["languages"] if isinstance(e["languages"], str) else ",".join(e["languages"])
+        langs = e["languages"]
+        langs = "many" if isinstance(langs, str) else ",".join(langs) if len(langs) <= 4 else f"{len(langs)}"
         missing = f"hibr key set {e['name']}" if e["cloud"] else f"pip install hibr[{e['name']}]"
         t.add_row(f"[cyan]{e['name']}[/]" + (" [yellow]cloud[/]" if e["cloud"] else ""),
                   "[green]yes[/]" if e["installed"] else f"[dim]{missing}[/]",
                   langs, e["licence"], e["description"])
     console.print(t)
+    console.print("\nA number means: see the list with [cyan]hibr languages <engine>[/]. "
+                  "many = reads most languages and detects them itself.")
+
+
+@app.command()
+def languages(engine: str = typer.Argument(..., help="e.g. paddle, easyocr, tesseract, doctr")):
+    """The languages one engine reads, with the codes to use in -l and hibr pull."""
+    from .engines import ENGINES
+    from .support import ENGINE_LANGUAGES, name
+
+    base = engine.split(":")[0]
+    if base not in ENGINES:
+        _fail(f"Unknown engine '{engine}'. See: hibr engines")
+    codes = ENGINE_LANGUAGES.get(base) or (sorted(ENGINES[base].languages) if ENGINES[base].languages else None)
+    if not codes:
+        console.print(f"[cyan]{base}[/] reads most languages and detects them itself.")
+        return
+    t = Table("code", "language", box=None, header_style="bold")
+    for code in sorted(codes, key=name):
+        t.add_row(f"[cyan]{code}[/]", name(code))
+    console.print(t)
+    pack = {"paddle": "paddle:hi", "easyocr": "easyocr:ar,en", "tesseract": "tesseract:ar+fr"}.get(base)
+    console.print(f"\n{len(codes)} languages." + (f" Download one with e.g. [cyan]hibr pull {pack}[/]" if pack else ""))
 
 
 def _parse_pages(pages: Optional[str]):
@@ -305,7 +334,8 @@ def compare(file: Path = typer.Argument(..., exists=True),
     console.print(t)
 
 
-key_app = typer.Typer(help="API keys for the optional cloud engines (gemini, mistral).", no_args_is_help=True)
+key_app = typer.Typer(help="API keys for the optional cloud engines (gemini, mistral, claude, openai, openrouter) "
+                           "and your own model server.", no_args_is_help=True)
 app.add_typer(key_app, name="key")
 server_app = typer.Typer(help="Your own OpenAI-compatible model server (Ollama, LM Studio, vLLM) for the `server` engine.",
                          no_args_is_help=True)

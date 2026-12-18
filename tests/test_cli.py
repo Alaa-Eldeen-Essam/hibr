@@ -136,3 +136,18 @@ def test_server_url_and_models_commands(tmp_path, monkeypatch):
         assert runner.invoke(app, ["server", "url", "nonsense"]).exit_code == 1
     finally:
         srv.shutdown()
+
+
+def test_short_help_and_languages_command():
+    from typer.testing import CliRunner
+
+    from hibr.cli import app
+
+    r = CliRunner()
+    assert r.invoke(app, ["-h"]).exit_code == 0
+    assert r.invoke(app, ["run", "-h"]).exit_code == 0
+    out = r.invoke(app, ["languages", "doctr"])
+    assert out.exit_code == 0 and "French" in out.output and "Arabic" not in out.output
+    assert "Hindi" in r.invoke(app, ["languages", "paddle"]).output
+    assert "detects them itself" in r.invoke(app, ["languages", "surya"]).output
+    assert r.invoke(app, ["languages", "nope"]).exit_code == 1

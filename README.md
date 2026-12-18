@@ -23,10 +23,37 @@ any of them through the same API, and compare the results.
 
 ## Install
 
+You need Python 3.10 or newer.
+
+**1. Install Hibr.** The words in brackets are optional parts ("extras"); list the ones you want, separated by commas.
+
 ```bash
-# the engine, CLI and API (Python 3.10+); pick the engines you want, or [all]
-pip install "hibr[all,server,pdf]"
-hibr pull llama.cpp && hibr pull nuqta      # models download only when you pull them
+pip install "hibr[all,server,pdf]"        # everything: every local engine, the desktop app's backend, PDF export
+pip install "hibr[rapidocr,server,pdf]"   # or a small install with one engine
+```
+
+| Extra | What it adds |
+|---|---|
+| `server` | The local API (`hibr serve`). **Needed for the desktop app.** |
+| `pdf` | Save results as a searchable PDF. |
+| `surya`, `paddle`, `easyocr`, `rapidocr`, `doctr` | That engine's Python library. `paddle`, `easyocr`, `doctr` and `surya` bring PyTorch or PaddlePaddle, which are large downloads. |
+| `tesseract` | The Python link to Tesseract. Tesseract itself is a separate program: [Windows installer](https://github.com/UB-Mannheim/tesseract/wiki), `brew install tesseract`, or `sudo apt install tesseract-ocr`. |
+| `claude` | The Anthropic library for the `claude` cloud engine (the other cloud engines need no extra). |
+| `all` | All of the engines above, plus `claude`. It does not include `server` or `pdf`. |
+
+`nuqta` needs no extra: it runs on llama.cpp, which Hibr downloads with `hibr pull llama.cpp`.
+
+**2. Download models.** Nothing downloads until you ask; Hibr shows every file and its size first.
+
+```bash
+hibr catalog                          # what can be pulled
+hibr pull llama.cpp && hibr pull nuqta  # e.g. the Arabic model
+hibr pull paddle:ar                   # engines with one model per language take the language after ':'
+```
+
+**3. Read a document.**
+
+```bash
 hibr run scan.pdf -l ar,en
 ```
 
@@ -45,7 +72,10 @@ tables, and right-to-left lines stay right to left.
 - **Save** as text, Markdown, JSON with boxes, or a **searchable PDF**; your edits are kept in every format.
 - **Compare** several engines on the same page, side by side.
 - **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file.
-- **Models:** see the download plan, pull and delete models. **Settings:** models folder, engine path, cloud keys,
+- **Models:** each card shows the languages a model reads, whether it returns boxes or plain text, what hardware it
+  wants and its licence. Models with one pack per language (Paddle, EasyOCR, Tesseract) have a searchable language
+  list. See the download plan, pull and delete models. **Read** warns when the chosen engine can't read a chosen
+  language. **Settings:** links to the user guide and the local API docs, models folder, engine path, cloud keys,
   and your own model server (Ollama, LM Studio, vLLM): enter its address, test it, and its models appear in every
   engine menu as `server:<model>`. Cloud engines ask before the first page leaves your computer.
 
@@ -56,7 +86,8 @@ tables, and right-to-left lines stay right to left.
 The app is a small native window (Tauri; the Windows installer is about 3 MB). It starts the Hibr engine
 (`hibr serve`) in the background and stops it when you close the window.
 
-**Install:** first `pip install "hibr[all,server,pdf]"`, then download the app for your system from
+**Install:** first install Hibr with the `server` extra (step 1 of [Install](#install), e.g.
+`pip install "hibr[all,server,pdf]"`), then download the app for your system from
 [Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest):
 
 | System | File |
@@ -65,7 +96,7 @@ The app is a small native window (Tauri; the Windows installer is about 3 MB). I
 | macOS (Apple silicon and Intel) | `Hibr_<version>_universal.dmg` |
 | Linux | `.AppImage`, `.deb` or `.rpm` |
 
-The installers are not code-signed yet (Windows signing is applied for: [code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md)).
+The installers are not code-signed yet; check a download with its checksum or build attestation instead ([code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md)).
 On Windows, choose *More info → Run anyway*. On macOS, open the app once with right-click → *Open*; if macOS says the
 app is damaged, run `xattr -cr /Applications/Hibr.app`.
 
@@ -90,7 +121,8 @@ Screenshots are taken from the real app with `scripts/take_screenshots.ps1` on t
 ```bash
 hibr catalog                          # what you can pull
 hibr pull nuqta                       # shows every file and its size, then asks
-hibr pull tesseract:ar+fr             # any of 100+ languages
+hibr languages paddle                 # the languages one engine reads, by name, with their codes
+hibr pull tesseract:ar+fr             # one pack per language for paddle, easyocr and tesseract
 hibr list                             # installed models
 hibr run invoice.pdf -l ar,en         # best installed engine for the languages (and says why it chose it)
 hibr run scan.png -m surya -f md      # pick the engine and the output format
@@ -103,6 +135,7 @@ hibr server url http://localhost:1234/v1   # your own model server (LM Studio he
 hibr server models                    # its models; read with one: hibr run scan.png -m server:<model>
 hibr serve                            # the REST API below
 hibr rm nuqta
+hibr -h                               # help; every command has -h too (hibr run -h)
 ```
 
 Hibr never downloads a model silently. `hibr pull` lists the files, sizes and sources first, verifies each file
@@ -157,7 +190,7 @@ hardware, following the [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/bl
 |---|---|---|
 | `surya` | Layout + reading order + text, 90+ languages | Code Apache-2.0, weights modified OpenRAIL-M |
 | `nuqta` | Arabic, keeps visible tashkeel | Apache-2.0 |
-| `paddle` | 80+ languages, fast. Variants: `paddle:server` (best zh/en/ja), `paddle:fix` (turn and straighten photos), `paddle:v3` | Apache-2.0 |
+| `paddle` | 110 languages, fast. Variants: `paddle:server` (best zh/en/ja), `paddle:fix` (turn and straighten photos), `paddle:v3` | Apache-2.0 |
 | `paddle-vl` | PaddleOCR-VL 1.5: layout, tables and formulas in one 0.9B model. Needs `paddlex[ocr]`; very slow on CPU (11 min for one page in our test) | Apache-2.0 |
 | `easyocr` | 80+ languages, mixed scripts in one pass | Apache-2.0 |
 | `tesseract` | 100+ languages, fastest | Apache-2.0 |

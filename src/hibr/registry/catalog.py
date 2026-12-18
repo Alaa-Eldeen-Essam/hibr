@@ -254,7 +254,7 @@ class EasyOCRPackage(Package):
 # ------------------------------------------------------------------ PaddleOCR (Hugging Face: PaddlePaddle/<model>)
 
 
-PADDLE_CODES = {"zh": "ch", "zh-tw": "chinese_cht", "ja": "japan", "ko": "korean"}
+PADDLE_CODES = {"zh": "ch", "zh-tw": "chinese_cht", "ja": "japan", "ko": "korean", "sr": "rs_cyrillic"}
 
 # Extra Paddle model sets beyond the per-language detector + recogniser.
 PADDLE_SETS = {
@@ -389,14 +389,14 @@ CATALOG = [
     ("nuqta:0.8b-q8", "Nuqta Arabic OCR 0.8B Q8", "~1.08 GB"),
     ("nuqta:4b", "Nuqta Arabic OCR 4B Q4 (most accurate, needs ~5 GB VRAM)", "~3.57 GB"),
     ("llama.cpp", "Runtime for the GGUF models above", "~0.03 GB"),
-    ("paddle:<lang>", "PaddleOCR, 80+ languages, e.g. paddle:ar, paddle:fr", "~0.07-0.2 GB"),
-    ("easyocr:<langs>", "EasyOCR, 80+ languages, mixed scripts, e.g. easyocr:ar,en", "~0.1-0.3 GB"),
-    ("tesseract:<langs>", "Tesseract data, 100+ languages, e.g. tesseract:ar+en", "~1-20 MB each"),
+    ("paddle:<lang>", "PaddleOCR: one pack per language, e.g. paddle:ar, paddle:fr", "~0.07-0.2 GB"),
+    ("easyocr:<langs>", "EasyOCR: several languages in one pass, e.g. easyocr:ar,en", "~0.1-0.3 GB"),
+    ("tesseract:<langs>", "Tesseract language data, e.g. tesseract:ar+en", "~1-20 MB each"),
     ("paddle-server", "PaddleOCR server models, most accurate zh/en/ja (paddle:server)", "~0.17 GB"),
     ("paddle-fix", "Turn and straighten phone photos (paddle:fix)", "~0.04 GB"),
     ("paddle-layout", "Layout + reading order for every engine (--layout)", "~0.13 GB"),
     ("paddle-vl", "PaddleOCR-VL 1.5 document parser, 0.9B (needs paddlex[ocr])", "~1.9 GB"),
-    ("paddle-v3:<lang>", "Older PP-OCRv3 models, e.g. paddle-v3:ar", "~0.01 GB"),
+    ("paddle-v3:<lang>", "Older, smaller PP-OCRv3 models, one pack per language, e.g. paddle-v3:ar", "~0.01 GB"),
     ("doctr", "docTR (Latin scripts)", "~0.13 GB"),
 ]
 

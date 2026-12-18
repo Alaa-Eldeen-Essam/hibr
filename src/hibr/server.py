@@ -100,9 +100,19 @@ def engines():
 
 @app.get("/api/catalog")
 def catalog():
-    from .registry.catalog import CATALOG
+    from .registry.catalog import CATALOG, resolve
+    from .support import CARD_INFO, JOIN
 
-    return [{"name": n, "description": d, "size": s} for n, d, s in CATALOG]
+    def licence(name):
+        if "<" in name:
+            return "Apache-2.0"
+        try:
+            return resolve(name).licence
+        except Exception:
+            return ""
+
+    return [{"name": n, "description": d, "size": s, "licence": licence(n), "join": JOIN.get(n, ""),
+             "pick": None, "note": "", **CARD_INFO.get(n, {})} for n, d, s in CATALOG]
 
 
 @app.get("/api/models")

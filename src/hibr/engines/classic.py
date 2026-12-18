@@ -16,7 +16,7 @@ from .base import Engine
 
 class Tesseract(Engine):
     name = "tesseract"
-    description = "Google Tesseract 5: 100+ languages, very fast, weak on Arabic digits"
+    description = "Google Tesseract 5: about 100 languages, very fast, weak on Arabic digits"
     modules = ("pytesseract",)
     licence = "Apache-2.0"
 
@@ -67,7 +67,7 @@ class Tesseract(Engine):
 
 class Paddle(Engine):
     name = "paddle"
-    description = "PaddleOCR 3 (PP-OCRv5/v6): 80+ languages; variants paddle:server, paddle:v3, paddle:fix"
+    description = "PaddleOCR 3 (PP-OCRv5/v6): 110 languages; variants paddle:server, paddle:v3, paddle:fix"
     modules = ("paddleocr",)
     licence = "Apache-2.0"
     VARIANTS = {"server", "v3", "fix"}  # combine with '+', e.g. paddle:server+fix

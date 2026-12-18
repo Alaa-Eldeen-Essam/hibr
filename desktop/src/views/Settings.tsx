@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, ApiError, inTauri, native, type KeyStatus, type ModelServer } from "../api";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, ApiError, inTauri, native, openLink, type KeyStatus, type ModelServer } from "../api";
 import type { Ctx, Settings as S } from "../App";
 
 export function Settings({ ctx }: { ctx: Ctx }) {
@@ -47,7 +47,8 @@ export function Settings({ ctx }: { ctx: Ctx }) {
               <span>Status</span><span><span className={`dot ${ctx.server}`} style={{ display: "inline-block", marginInlineEnd: 8 }} />
                 {ctx.server === "ok" ? "Running" : ctx.server === "wait" ? "Starting …" : "Not running"}</span>
               <span>Version</span><span>{ctx.version ?? "–"}</span>
-              <span>API</span><span><code>http://127.0.0.1:{ctx.settings.port}</code> · <a href={`http://127.0.0.1:${ctx.settings.port}/docs`} target="_blank" rel="noreferrer" style={{ color: "var(--accent)" }}>docs</a></span>
+              <span>API</span><span><code>http://127.0.0.1:{ctx.settings.port}</code> · <Link url={`http://127.0.0.1:${ctx.settings.port}/docs`}>API docs</Link></span>
+              <span>Help</span><span><Link url={GUIDE}>User guide</Link> · <Link url={`${REPO}/issues`}>Report a problem</Link></span>
               <span>Models folder</span><span><code>{ctx.home ?? "–"}</code></span>
             </div>
             {ctx.serverError && <div className="banner err">{ctx.serverError}</div>}
@@ -131,7 +132,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
                   {k.set && !k.source?.startsWith("environment") &&
                     <button className="btn ghost danger" onClick={async () => { await api.removeKey(k.provider); loadKeys(); ctx.refresh(); }}>Remove</button>}
                 </div>
-                {!k.set && <span className="hint">Get a key: <a href={k.get_key_url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)" }}>{k.get_key_url}</a></span>}
+                {!k.set && <span className="hint">Get a key: <Link url={k.get_key_url}>{k.get_key_url}</Link></span>}
               </div>
             ))}
           </div>
@@ -143,5 +144,18 @@ export function Settings({ ctx }: { ctx: Ctx }) {
         </div>
       </div>
     </>
+  );
+}
+
+const REPO = "https://github.com/Alaa-Eldeen-Essam/hibr";
+const GUIDE = `${REPO}#readme`;
+
+/** A link that opens in the user's browser. */
+function Link({ url, children }: { url: string; children: ReactNode }) {
+  return (
+    <a href={url} style={{ color: "var(--accent)" }} title={url}
+       onClick={(e) => { e.preventDefault(); openLink(url).catch(() => navigator.clipboard?.writeText(url)); }}>
+      {children}
+    </a>
   );
 }

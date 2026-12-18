@@ -1,11 +1,9 @@
 # Code signing policy
 
-**Status:** Hibr has applied for free code signing for open-source projects from the SignPath Foundation. Until the
-application is approved, the Windows installers are **not signed**; once it is, this page will say so and every
-Windows installer from that release on will be signed.
-
-When approved: free code signing provided by [SignPath.io](https://signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
+**Status:** the installers are **not signed** yet. Every release can be checked another way: compare its
+`SHA256SUMS.txt` and verify its GitHub build attestation (see [Verify a download](#verify-a-download)). Hibr plans
+to apply for free code signing for open-source projects from the [SignPath Foundation](https://signpath.org) once
+the project is more widely used; the release workflow is ready for it, and this page will say when it starts.
 
 ## What gets signed
 

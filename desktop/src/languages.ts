@@ -28,4 +28,28 @@ export const LANGUAGES: { code: string; name: string; native: string; rtl?: bool
   { code: "sw", name: "Swahili", native: "Kiswahili" },
 ];
 
-export const langName = (code: string) => LANGUAGES.find((l) => l.code === code)?.name ?? code;
+// Engine codes that are not plain ISO 639 codes, and names the browser does not know.
+const EXTRA: Record<string, string> = {
+  rs_latin: "Serbian (Latin)", sr: "Serbian (Cyrillic)", "zh-tw": "Chinese (Traditional)", zh: "Chinese (Simplified)",
+  abq: "Abaza", ava: "Avar", dar: "Dargwa", inh: "Ingush", lbe: "Lak", lez: "Lezghian", tab: "Tabasaran",
+  bgc: "Haryanvi", mah: "Magahi", sck: "Sadri", tjk: "Tajik", ang: "Old English", pi: "Pali", mo: "Moldovan",
+  kaa: "Karakalpak", bal: "Baluchi", bua: "Buriat", mhr: "Eastern Mari", xal: "Kalmyk", bh: "Bihari",
+};
+let display: Intl.DisplayNames | null = null;
+try { display = new Intl.DisplayNames(["en"], { type: "language" }); } catch { /* old WebView: codes only */ }
+
+/** English name for any language code Hibr or an engine uses ("ar" -> "Arabic"). */
+export const langName = (code: string): string => {
+  const known = EXTRA[code] ?? LANGUAGES.find((l) => l.code === code)?.name;
+  if (known) return known;
+  try {
+    const name = display?.of(code);
+    if (name && name.toLowerCase() !== code) return name;
+  } catch { /* not a valid BCP 47 code */ }
+  return code;
+};
+
+/** Picker rows for a list of codes, sorted by name. */
+export const langRows = (codes: string[]) =>
+  codes.map((code) => LANGUAGES.find((l) => l.code === code) ?? { code, name: langName(code), native: "" })
+    .sort((a, b) => a.name.localeCompare(b.name));
