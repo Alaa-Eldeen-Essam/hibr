@@ -139,12 +139,9 @@ fn start_server(app: tauri::AppHandle, state: tauri::State<Server>, bin: Option<
         // python -m hibr: the bundled Python ignores the user's own site-packages, so other installs cannot clash
         cmd.args(["-s", "-m", "hibr"]).env("PYTHONNOUSERSITE", "1").env("HIBR_BUNDLED", "1");
     }
-    // --parent-pid: the engine stops by itself if this app crashes or is force-closed. A pip-installed hibr older
-    // than 0.3.2 does not know the option, so it is only passed when `hibr serve --help` lists it.
-    cmd.args(["serve", "--port", &port.to_string()]);
-    if supports_parent_pid(&bin, bundled.is_some()) {
-        cmd.args(["--parent-pid", &std::process::id().to_string()]);
-    }
+    // The engine stops by itself if this app crashes or is force-closed. An environment variable, not a flag:
+    // a hibr older than 0.4.1 ignores it instead of refusing to start.
+    cmd.args(["serve", "--port", &port.to_string()]).env("HIBR_PARENT_PID", std::process::id().to_string());
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     if let Some(home) = home.filter(|h| !h.trim().is_empty()) {
         cmd.env("HIBR_HOME", home);
@@ -159,18 +156,6 @@ fn start_server(app: tauri::AppHandle, state: tauri::State<Server>, bin: Option<
         }
         Err(e) => ServerInfo { running: false, started_by_app: false, bin: Some(bin.clone()), error: Some(format!("Could not start {bin}: {e}")) },
     }
-}
-
-/// The bundled Hibr always takes --parent-pid; a hibr installed with pip may be older than 0.3.2.
-fn supports_parent_pid(bin: &str, bundled: bool) -> bool {
-    if bundled {
-        return true;
-    }
-    let mut cmd = Command::new(bin);
-    cmd.args(["serve", "--help"]).stdin(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.output().map(|o| String::from_utf8_lossy(&o.stdout).contains("--parent-pid")).unwrap_or(false)
 }
 
 #[tauri::command]

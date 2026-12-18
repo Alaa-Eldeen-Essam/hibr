@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 (18 Dec 2026)
+
+- The app passes its process id to the engine in `HIBR_PARENT_PID` instead of a command-line flag, so a `hibr`
+  installed with pip (any version) also stops with the app; no more reading `hibr serve --help` to decide. Fixes the
+  failing CI test, where coloured help output split the option name.
+- README: what Hibr is, in one line (it works like Ollama, but for OCR), with a note that Hibr is not affiliated
+  with Ollama.
+
 ## 0.4.0 (18 Dec 2026)
 
 - Desktop installers carry their own Python with Hibr (no engines): install the app and it works, with nothing

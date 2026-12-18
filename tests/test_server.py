@@ -238,9 +238,15 @@ def test_engine_stops_when_the_app_that_started_it_ends():
     assert time.time() - t < 10
 
 
-def test_serve_help_lists_parent_pid():
+def test_serve_takes_the_parent_pid_from_the_environment(monkeypatch):
+    """The desktop app sets HIBR_PARENT_PID (an old hibr just ignores it, so no version check is needed)."""
     from typer.testing import CliRunner
 
+    import hibr.server as server
     from hibr.cli import app
 
-    assert "--parent-pid" in CliRunner().invoke(app, ["serve", "--help"]).output
+    seen = []
+    monkeypatch.setattr(server, "exit_with", lambda pid: seen.append(pid))
+    monkeypatch.setattr(server, "run", lambda host, port: None)
+    r = CliRunner().invoke(app, ["serve", "--port", "9"], env={"HIBR_PARENT_PID": "4242"})
+    assert r.exit_code == 0 and seen == [4242]

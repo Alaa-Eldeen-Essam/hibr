@@ -18,8 +18,11 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
 
-Hibr gives every OCR engine one interface. Install the engines you want, then read images and PDFs with
-any of them through the same API, and compare the results.
+Hibr works like Ollama, but for OCR: pull a model, run it on your own computer, and compare it with others.¹
+It gives every OCR engine one interface. Install the engines you want, then read images and PDFs with any of them
+through the same CLI, API, Python library or desktop app, and compare the results.
+
+<sub>¹ Hibr is an independent project and is not affiliated with or endorsed by Ollama.</sub>
 
 ## Install
 

@@ -530,8 +530,9 @@ def key_rm(provider: str):
 @app.command()
 def serve(host: str = typer.Option("127.0.0.1", "--host", help="Use 0.0.0.0 to allow other machines (no auth!)"),
           port: int = typer.Option(8765, "--port"),
-          parent_pid: Optional[int] = typer.Option(None, "--parent-pid",
-                                                   help="Stop when this process ends (the desktop app passes its own)")):
+          parent_pid: Optional[int] = typer.Option(None, "--parent-pid", envvar="HIBR_PARENT_PID",
+                                                   help="Stop when this process ends (the desktop app sets "
+                                                        "HIBR_PARENT_PID to its own)")):
     """Start the local REST API. Docs at http://127.0.0.1:8765/docs"""
     if parent_pid:
         from .server import exit_with
