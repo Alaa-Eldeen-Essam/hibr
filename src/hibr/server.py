@@ -15,6 +15,7 @@ Interactive docs: http://127.0.0.1:8765/docs
 """
 from __future__ import annotations
 
+import os
 import json
 import queue
 import threading
@@ -100,6 +101,25 @@ def engines():
     return list_engines()
 
 
+@app.get("/api/setup")
+def setup_options(langs: str = "en"):
+    """For the first-launch setup: the GPU found, and every local engine for these languages, ranked, with what it
+    downloads (sizes for the one-click ones; asks the model sources, so it needs the network)."""
+    from . import config, languages
+    from .recommend import download_sizes, options
+
+    found = options(languages.normalize(langs))
+    for o in found:
+        if o["pip"] or o["system"]:
+            o["downloads"] = [{"name": m, "bytes": None} for m in o["models"]]
+            continue
+        try:
+            o["downloads"] = download_sizes(o["models"])
+        except Exception:  # offline: the names are still useful
+            o["downloads"] = [{"name": m, "bytes": None} for m in o["models"]]
+    return {"gpu": config.gpu_info(), "options": found}
+
+
 @app.get("/api/recommend")
 def recommend_download(langs: str = "en"):
     """What to download so "auto" can read these languages: engine, why, models with sizes, and anything else it
@@ -116,6 +136,33 @@ def recommend_download(langs: str = "en"):
     except Exception as e:  # offline: still say what to get
         rec["downloads"], rec["error"] = [{"name": m, "bytes": None} for m in rec["models"]], str(e)
     return rec
+
+
+class CloudModelBody(BaseModel):
+    model: Optional[str] = None  # null or "" goes back to Hibr's default
+
+
+@app.get("/api/cloud-models")
+def get_cloud_models(provider: str):
+    """The models a cloud provider offers (from its own model-list API, with your key) and the one Hibr uses:
+    {provider, default, saved, model, models: [{id, name, vision}], error}."""
+    from . import cloud_models
+
+    if provider not in cloud_models.PROVIDERS:
+        raise HTTPException(404, f"no model list for {provider}")
+    return cloud_models.list_models(provider)
+
+
+@app.put("/api/cloud-models")
+def put_cloud_model(provider: str, body: CloudModelBody):
+    """Use this model for the provider from now on (any name the provider accepts, listed or not)."""
+    from . import cloud_models
+
+    if provider not in cloud_models.PROVIDERS:
+        raise HTTPException(404, f"no model list for {provider}")
+    cloud_models.save(provider, body.model)
+    s = cloud_models.saved(provider)
+    return {"provider": provider, "saved": s, "model": s or cloud_models.engine_class(provider).default_variant}
 
 
 class PromptBody(BaseModel):
@@ -229,6 +276,63 @@ def pull(req: PullRequest):
                 events.put({"status": how, "file": s.dest.name, "completed": s.size, "total": s.size})
             pkg.post_install()
             events.put({"status": "success", "name": pkg.name, "size": pkg.disk_size()})
+        except Exception as e:
+            events.put({"status": "error", "error": f"{type(e).__name__}: {e}"})
+        events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def stream():
+        while (event := events.get()) is not None:
+            yield json.dumps(event, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+@app.get("/api/packs")
+def packs_status():
+    """Engine packs (the Python packages an engine needs): {bundled, packs: [{pack, what, installed}]}.
+    bundled: Hibr runs from the desktop app's own Python, so the app can install packs itself."""
+    from . import packs
+
+    return {"bundled": packs.bundled(), "packs": packs.status()}
+
+
+@app.get("/api/packs/plan")
+def packs_plan(pack: str):
+    """What installing a pack downloads (pip's own resolver): packages with sizes, total, and the pip command."""
+    from . import packs
+
+    if pack not in packs.PACKS:
+        raise HTTPException(404, f"no pack {pack}")
+    try:
+        return packs.plan(pack)
+    except Exception as e:
+        raise _http_error(e)
+
+
+class PackRequest(BaseModel):
+    pack: str
+
+
+@app.post("/api/packs/install")
+def packs_install(req: PackRequest):
+    """Install a pack into HIBR_HOME/env (desktop app only). Streams JSON lines: {status: "line", line} while pip
+    runs, then {status: "success", restart: true} (the app restarts the engine from that environment) or
+    {status: "error", error}. A JSON body, so browsers must ask first (see the CORS note above)."""
+    from . import packs
+
+    if req.pack not in packs.PACKS:
+        raise HTTPException(404, f"no pack {req.pack}")
+    if not packs.bundled():
+        raise HTTPException(409, f'Hibr was installed with pip: run {packs.plan(req.pack)["command"]} yourself')
+    events: queue.Queue = queue.Queue()
+
+    def work():
+        try:
+            for line in packs.install(req.pack):
+                events.put({"status": "line", "line": line[:300]})
+            events.put({"status": "success", "pack": req.pack, "restart": True})
         except Exception as e:
             events.put({"status": "error", "error": f"{type(e).__name__}: {e}"})
         events.put(None)
@@ -452,6 +556,44 @@ async def compare(file: UploadFile = File(...),
         except Exception as e:
             out.append({"engine": name, "error": str(e)})
     return out
+
+
+def _alive(pid: int) -> bool:
+    if os.name == "nt":
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return k32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT: still running
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def exit_with(pid: int, every: float = 2.0) -> None:
+    """Stop this API (and the llama.cpp servers it started) when process `pid` ends: the desktop app passes its own
+    id, so a crashed or force-closed app does not leave the engine running and holding the port."""
+    import threading
+    import time
+
+    def watch():
+        while _alive(pid):
+            time.sleep(every)
+        from .runtime.llama import stop_all
+
+        stop_all()
+        os._exit(0)
+
+    threading.Thread(target=watch, name="hibr-exit-with-parent", daemon=True).start()
 
 
 def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):

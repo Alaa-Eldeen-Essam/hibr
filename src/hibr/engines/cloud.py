@@ -61,6 +61,13 @@ class CloudEngine(Engine):
     cloud: ClassVar[bool] = True
     provider: ClassVar[str]
 
+    def __init__(self, langs, device: str = "auto", variant: str | None = None):
+        if not variant:  # no model named: the one chosen in Settings / `hibr cloud use`, else Hibr's default
+            from .. import cloud_models
+
+            variant = cloud_models.saved(self.provider) if self.provider in cloud_models.PROVIDERS else None
+        super().__init__(langs, device, variant)
+
     def check(self):
         self.key, _ = keys.get(self.provider)
         if not self.key:

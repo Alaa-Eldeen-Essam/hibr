@@ -5,6 +5,20 @@ export interface Line { text: string; bbox: BBox | null; confidence: number | nu
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean; prompt: string | null }
+export interface SetupOption {
+  engine: string; reason: string; models: string[]; pip: string | null; system: string | null; hardware: string;
+  licence: string; ready: boolean; downloads: { name: string; bytes: number | null }[];
+}
+export interface SetupInfo { gpu: { kind: "nvidia" | "apple" | null; name: string | null; memory_mb: number | null }; options: SetupOption[] }
+export interface PackStatus { pack: string; what: string; installed: boolean }
+export interface PackPlan {
+  pack: string; what: string; requirements: string[]; bundled: boolean; command: string; installed: boolean;
+  packages: { name: string; version: string; bytes: number | null }[]; download_bytes: number | null; error?: string;
+}
+export interface CloudModels {
+  provider: string; default: string; saved: string | null; model: string; error: string | null;
+  models: { id: string; name: string; vision: boolean | null }[];
+}
 export interface PromptInfo { engine: string; default: string; saved: string | null; prompt: string }
 export interface ModelServer { url: string; source: string; reachable: boolean; models: string[]; error: string | null; key_set: boolean }
 export interface KeyStatus { provider: string; name: string; set: boolean; masked: string | null; source: string | null; get_key_url: string }
@@ -75,6 +89,25 @@ export const api = {
   engines: () => call<EngineInfo[]>("/api/engines"),
   models: () => call<ModelInfo[]>("/api/models"),
   catalog: () => call<CatalogItem[]>("/api/catalog"),
+  packs: () => call<{ bundled: boolean; packs: PackStatus[] }>("/api/packs"),
+  packPlan: (pack: string) => call<PackPlan>(`/api/packs/plan?pack=${pack}`),
+  /** Streams pip's progress: {status: "line", line} ... then {status: "success" | "error"}. */
+  async installPack(pack: string, onEvent: (e: { status: string; line?: string; error?: string }) => void) {
+    const r = await fetch(base + "/api/packs/install", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pack }) });
+    if (!r.ok || !r.body) throw new ApiError(r.status, (await r.json().catch(() => ({}))).detail ?? "install failed");
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) onEvent(JSON.parse(line)); }
+    }
+  },
+  setup: (langs: string[]) => call<SetupInfo>(`/api/setup?langs=${encodeURIComponent(langs.join(","))}`),
+  cloudModels: (provider: string) => call<CloudModels>(`/api/cloud-models?provider=${provider}`),
+  setCloudModel: (provider: string, model: string | null) => call<{ provider: string; saved: string | null; model: string }>(`/api/cloud-models?provider=${provider}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }),
   prompt: (engine: string) => call<PromptInfo>(`/api/prompts?engine=${encodeURIComponent(engine)}`),
   setPrompt: (engine: string, prompt: string | null) => call<PromptInfo>(`/api/prompts?engine=${encodeURIComponent(engine)}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt }) }),

@@ -424,6 +424,41 @@ def compare(file: Path = typer.Argument(..., exists=True),
 key_app = typer.Typer(help="API keys for the optional cloud engines (gemini, mistral, claude, openai, openrouter) "
                            "and your own model server.", no_args_is_help=True)
 app.add_typer(key_app, name="key")
+cloud_app = typer.Typer(help="Which model each cloud provider uses (gemini, mistral, claude, openai, openrouter, "
+                               "groq).", no_args_is_help=True, context_settings=HELP)
+app.add_typer(cloud_app, name="cloud")
+
+
+@cloud_app.command("models")
+def cloud_models_cmd(provider: str = typer.Argument(..., help="gemini, mistral, claude, openai, openrouter or groq")):
+    """The models the provider offers (from its own list, with your key); * marks the one Hibr uses."""
+    from . import cloud_models
+
+    if provider not in cloud_models.PROVIDERS:
+        _fail(f"No model list for {provider}. Providers: {', '.join(cloud_models.PROVIDERS)}")
+    info = cloud_models.list_models(provider)
+    if info["error"]:
+        err.print(f"[yellow]{info['error']}[/]")
+    for m in info["models"]:
+        mark = "*" if m["id"] == info["model"] else " "
+        console.print(f"{mark} {m['id']}" + (f"  [dim]{m['name']}[/]" if m["name"] != m["id"] else ""), highlight=False)
+    console.print(f"\nUsing [cyan]{info['model']}[/]" + (" (your choice)" if info["saved"] else " (Hibr's default)")
+                  + f". Change it: hibr cloud use {provider} <model>", highlight=False)
+
+
+@cloud_app.command("use")
+def cloud_use_cmd(provider: str = typer.Argument(..., help="gemini, mistral, claude, openai, openrouter or groq"),
+                  model: str = typer.Argument(..., help="Any model name the provider accepts; 'default' for Hibr's")):
+    """Use this model for the provider from now on (the app and the API too). -m provider:<model> still overrides."""
+    from . import cloud_models
+
+    if provider not in cloud_models.PROVIDERS:
+        _fail(f"Unknown provider {provider}. Providers: {', '.join(cloud_models.PROVIDERS)}")
+    cloud_models.save(provider, None if model == "default" else model)
+    now = cloud_models.saved(provider) or cloud_models.engine_class(provider).default_variant
+    console.print(f"[green]✓[/] {provider} now uses {now}", highlight=False)
+
+
 server_app = typer.Typer(help="Your own OpenAI-compatible model server (Ollama, LM Studio, vLLM) for the `server` engine.",
                          no_args_is_help=True)
 app.add_typer(server_app, name="server")
@@ -494,8 +529,14 @@ def key_rm(provider: str):
 
 @app.command()
 def serve(host: str = typer.Option("127.0.0.1", "--host", help="Use 0.0.0.0 to allow other machines (no auth!)"),
-          port: int = typer.Option(8765, "--port")):
+          port: int = typer.Option(8765, "--port"),
+          parent_pid: Optional[int] = typer.Option(None, "--parent-pid",
+                                                   help="Stop when this process ends (the desktop app passes its own)")):
     """Start the local REST API. Docs at http://127.0.0.1:8765/docs"""
+    if parent_pid:
+        from .server import exit_with
+
+        exit_with(parent_pid)
     try:
         from .server import run as run_server
     except ImportError:

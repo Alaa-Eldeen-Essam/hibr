@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0 (18 Dec 2026)
+
+- Desktop installers carry their own Python with Hibr (no engines): install the app and it works, with nothing
+  else on the computer. The Windows installer is 37 MB. macOS installers are now for Apple silicon (the bundled
+  Python is per chip, and llama.cpp no longer builds for Intel Macs); Intel Macs can `pip install hibr`.
+- Engine packs from the app: Models → Engine packs installs an engine's Python packages (Paddle, EasyOCR, RapidOCR,
+  docTR, Surya, ...) after showing pip's own download list and size, into `HIBR_HOME/env` on top of the app's
+  Python; the engine then restarts from there. The setup screen offers the same for engines that need a pack.
+  With a pip install of Hibr the app only shows the command. New `/api/packs` endpoints.
+- First-launch setup in the app: pick your languages; Hibr shows the GPU it found and every engine that reads
+  them, ranked (one-click downloads first), with size, hardware and licence. Download what you tick, add a cloud
+  key instead, or skip; "Run setup again" in Settings. New `GET /api/setup`.
+- Choose each cloud provider's model: Settings shows the provider's own model list under its key (only models that
+  read images, where the list says so) and takes any typed name; `hibr cloud models|use`, `/api/cloud-models`.
+  OpenRouter's list is public, so it shows before a key is added.
+- The engine stops by itself when the app that started it ends, even after a crash (`hibr serve --parent-pid`).
+- `python -m hibr` works like the `hibr` command.
+
 ## 0.3.1 (18 Dec 2026)
 
 - Fixed: on a plain `pip install hibr` (no engine packages), the first-scan recommendation crashed with "No module

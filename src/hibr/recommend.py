@@ -40,13 +40,14 @@ def _installed(resolve, name: str) -> bool:
         return False
 
 
-def recommend(langs: list[str], gpu: bool | None = None) -> dict | None:
-    """{engine, reason, models (still to download), pip (extra to install or None), system (other program or None),
-    hardware, licence}; None when no engine reads these languages."""
+def options(langs: list[str], gpu: bool | None = None) -> list[dict]:
+    """Every local engine that reads these languages, ranked: first those that only need downloads (in the app,
+    one click), then those that also need a Python package or another program; within each, the "auto" order.
+    Each: {engine, reason, models (still to download), pip, system, hardware, licence, ready (nothing missing)}."""
     from .registry.catalog import resolve
 
     gpu = config.has_gpu() if gpu is None else gpu
-    options = []
+    out = []
     for name, why in auto_order(langs, gpu):
         cls = ENGINES[name]
         known = ENGINE_LANGUAGES.get(name)
@@ -62,10 +63,17 @@ def recommend(langs: list[str], gpu: bool | None = None) -> dict | None:
         if name == "tesseract" and not config.tesseract_binary():
             system = "Tesseract 5 (https://github.com/UB-Mannheim/tesseract/wiki, brew install tesseract, " \
                      "or apt install tesseract-ocr)"
-        options.append(dict(engine=name, reason=why, models=missing, pip=None if cls.available() else name,
-                            system=system, hardware=_card(name).get("hardware", "CPU"), licence=cls.licence))
-    ready = [o for o in options if not o["pip"] and not o["system"]]
-    return (ready or options or [None])[0]
+        pip = None if cls.available() else name
+        out.append(dict(engine=name, reason=why, models=missing, pip=pip, system=system,
+                        hardware=_card(name).get("hardware", "CPU"), licence=cls.licence,
+                        ready=not missing and not pip and not system))
+    return [o for o in out if not o["pip"] and not o["system"]] + [o for o in out if o["pip"] or o["system"]]
+
+
+def recommend(langs: list[str], gpu: bool | None = None) -> dict | None:
+    """The first of options(): what to download so "auto" can read these languages (None if nothing reads them)."""
+    found = options(langs, gpu)
+    return found[0] if found else None
 
 
 def download_sizes(models: list[str]) -> list[dict]:

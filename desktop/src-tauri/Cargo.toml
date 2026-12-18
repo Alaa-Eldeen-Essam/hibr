@@ -1,6 +1,6 @@
 [package]
 name = "hibr-desktop"
-version = "0.3.1"
+version = "0.4.0"
 description = "Hibr desktop: pull, run and compare OCR models locally"
 authors = ["Alaa Eldeen Essam"]
 license = "Apache-2.0"

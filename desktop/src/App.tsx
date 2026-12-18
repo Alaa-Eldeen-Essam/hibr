@@ -4,6 +4,8 @@ import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, I
 import { Batch } from "./views/Batch";
 import { Compare } from "./views/Compare";
 import { Models, PullDialog } from "./views/Models";
+import { Welcome } from "./components/Welcome";
+import { PackDialog } from "./components/PackDialog";
 import { Read, type DocState } from "./views/Read";
 import { Settings } from "./views/Settings";
 
@@ -18,10 +20,16 @@ export interface Ctx {
   settings: Settings;
   server: "ok" | "wait" | "err";
   serverError: string | null;
+  /** The Python bundled in the app, when this build has one (it runs Hibr unless Settings names another). */
+  bundled: string | null;
   version: string | null;
   home: string | null;
   refresh: () => void;
   pull: (name: string) => void;
+  /** Install an engine pack (opens the pack dialog). */
+  pack: (name: string) => void;
+  /** Open the first-launch setup again (Settings). */
+  setup: () => void;
   /** Switch to another view (Read, Models, ...). */
   go: (view: View) => void;
   toast: (msg: string) => void;
@@ -36,6 +44,11 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [server, setServer] = useState<Ctx["server"]>("wait");
   const [serverError, setServerError] = useState<string | null>(null);
+  const [bundled, setBundled] = useState<string | null>(null);
+  const [welcome, setWelcome] = useState(false);
+  const [packing, setPacking] = useState<string | null>(null);
+  const [packsDone, setPacksDone] = useState(0);  // bumps after a pack install, so open views reload
+  const [modelsLoaded, setModelsLoaded] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [home, setHome] = useState<string | null>(null);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
@@ -51,10 +64,15 @@ export default function App() {
     if (location.hash.replace(/^#\/?/, "").split("?")[0] !== view) location.hash = `/${view}`;
   }, [view]);
 
+  // First launch: the engine answers, no model is installed and setup was never shown (or skipped).
+  useEffect(() => {
+    if (server === "ok" && modelsLoaded && !models.length && !localStorage.getItem("hibr.welcomed")
+        && !/sample=1/.test(location.hash)) setWelcome(true);
+  }, [server, modelsLoaded, models.length]);
   const toast = useCallback((msg: string) => { setToastMsg(msg); setTimeout(() => setToastMsg(null), 2600); }, []);
   const refresh = useCallback(() => {
     api.engines().then(setEngines).catch(() => {});
-    api.models().then(setModels).catch(() => {});
+    api.models().then((m) => { setModels(m); setModelsLoaded(true); }).catch(() => {});
     api.modelServer().then(setModelServer).catch(() => setModelServer(null));
   }, []);
 
@@ -63,9 +81,12 @@ export default function App() {
     setServer("wait");
     setServerError(null);
     setPort(s.port);
-    const defaults = await native<{ bin: string | null; home: string | null; start_hash: string | null }>("defaults");
+    const defaults = await native<{ bin: string | null; bundled: string | null; home: string | null; start_hash: string | null }>("defaults");
+    setBundled(defaults?.bundled ?? null);
+    // A path set in Settings wins; else the Python inside the app (the native side picks it when bin is empty);
+    // else a hibr command installed with pip.
     const info = await native<{ error: string | null }>("start_server", {
-      bin: s.bin || defaults?.bin || null, home: s.home || defaults?.home || null, port: s.port });
+      bin: s.bin || (defaults?.bundled ? null : defaults?.bin) || null, home: s.home || defaults?.home || null, port: s.port });
     if (info?.error) { setServer("err"); setServerError(info.error); return; }
     for (let i = 0; i < 120; i++) {
       try {
@@ -90,8 +111,10 @@ export default function App() {
   useEffect(() => { boot(settings); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx: Ctx = {
-    engines, models, modelServer, settings, server, serverError, version, home, refresh, toast,
+    engines, models, modelServer, settings, server, serverError, bundled, version, home, refresh, toast,
     pull: (name) => setPulling(name),
+    setup: () => setWelcome(true),
+    pack: (name) => setPacking(name),
     go: setView,
     saveSettings: (s) => { localStorage.setItem("hibr.settings", JSON.stringify(s)); setSettings(s); boot(s); },
   };
@@ -130,6 +153,15 @@ export default function App() {
         {view === "settings" && <Settings ctx={ctx} />}
       </main>
       {pulling && <PullDialog name={pulling} onClose={() => setPulling(null)} onDone={refresh} />}
+      {packing && <PackDialog pack={packing} onClose={() => setPacking(null)} onInstalled={async () => {
+        // the engine now runs from HIBR_HOME/env, where the pack is: restart it, then reload what it offers
+        await native("stop_server");
+        await boot(settings);
+        setPacksDone((n) => n + 1);
+      }} />}
+      {welcome && <Welcome key={packsDone} toast={toast} onPack={(name) => setPacking(name)} onDone={(goTo) => {
+        localStorage.setItem("hibr.welcomed", "1"); setWelcome(false); refresh(); if (goTo) setView(goTo);
+      }} />}
       {toastMsg && <div className="toast">{toastMsg}</div>}
     </div>
   );

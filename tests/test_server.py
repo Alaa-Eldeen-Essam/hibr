@@ -221,3 +221,26 @@ def test_model_server_down_is_reported_not_raised(tmp_path, monkeypatch):
     monkeypatch.setenv("HIBR_SERVER_URL", "http://127.0.0.1:9/v1")  # nothing listens on port 9
     info = client.get("/api/server").json()
     assert info["reachable"] is False and "no server answers" in info["error"] and info["source"].startswith("environment")
+
+
+def test_engine_stops_when_the_app_that_started_it_ends():
+    """hibr serve --parent-pid: a crashed or force-closed desktop app must not leave the engine holding the port."""
+    import subprocess
+    import sys
+    import time
+
+    app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5)"])
+    engine = subprocess.Popen([sys.executable, "-c", f"from hibr.server import exit_with; exit_with({app.pid}, 0.2); "
+                                                     "import time; time.sleep(60)"])
+    app.wait()
+    t = time.time()
+    engine.wait(timeout=20)
+    assert time.time() - t < 10
+
+
+def test_serve_help_lists_parent_pid():
+    from typer.testing import CliRunner
+
+    from hibr.cli import app
+
+    assert "--parent-pid" in CliRunner().invoke(app, ["serve", "--help"]).output

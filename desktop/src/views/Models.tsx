@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, ApiError, formatBytes, type CatalogItem, type PullPlan } from "../api";
+import { useEffect, useState } from "react";
+import { api, ApiError, formatBytes, type CatalogItem, type PackStatus, type PullPlan } from "../api";
 import { IconSave, IconTrash, IconX } from "../components/icons";
 import { LangPicker } from "../components/LangPicker";
 import { langName } from "../languages";
@@ -9,6 +9,10 @@ export function Models({ ctx }: { ctx: Ctx }) {
   const [catalog, setCatalog] = useState<CatalogItem[] | null>(null);
   const [langFor, setLangFor] = useState<Record<string, string[]>>({});
   const [openList, setOpenList] = useState<string | null>(null);
+  const [packs, setPacks] = useState<{ bundled: boolean; packs: PackStatus[] } | null>(null);
+  useEffect(() => {  // again after a pack install: the engine restarts and the engine list changes
+    api.packs().then(setPacks).catch(() => setPacks({ bundled: false, packs: [] }));
+  }, [ctx.engines]);
   if (catalog === null) api.catalog().then(setCatalog).catch(() => setCatalog([]));
   const total = ctx.models.reduce((a, m) => a + m.size, 0);
 
@@ -46,6 +50,24 @@ export function Models({ ctx }: { ctx: Ctx }) {
             {!ctx.models.length && <tr><td colSpan={5} className="hint">No models yet. Pull one below.</td></tr>}
           </tbody>
         </table>
+
+        {!!packs?.packs.length && (
+          <>
+            <div className="section-title"><h2>Engine packs</h2><span className="hint">The program an engine needs, installed once. Its size is shown before anything installs.</span></div>
+            <div className="catalog" style={{ marginBottom: 22 }}>
+              {packs.packs.map((p) => (
+                <div key={p.pack} className="model-card">
+                  <span className="name">{p.pack}</span>
+                  <p>{p.what}</p>
+                  <div className="foot">
+                    <span className="size">{p.installed ? "Installed" : packs.bundled ? "Not installed" : `pip install "hibr[${p.pack}]"`}</span>
+                    {!p.installed && <button className="btn" onClick={() => ctx.pack(p.pack)}>{packs.bundled ? "Install" : "How"}</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         <div className="section-title"><h2>Get more models</h2><span className="hint">Hibr shows every file and its size before anything downloads.</span></div>
         <div className="catalog">

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, inTauri, native, openLink, type KeyStatus, type ModelServer } from "../api";
 import type { Ctx, Settings as S } from "../App";
+import { CloudModelPicker } from "../components/CloudModelPicker";
 
 export function Settings({ ctx }: { ctx: Ctx }) {
   const [draft, setDraft] = useState<S>(ctx.settings);
@@ -58,8 +59,10 @@ export function Settings({ ctx }: { ctx: Ctx }) {
             <h2>Where Hibr runs</h2>
             <div className="field">
               <label>hibr command</label>
-              <input className="input" value={draft.bin} placeholder="found automatically" onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
-              <span className="hint">The app starts <code>hibr serve</code> with this command. Leave empty to find it on PATH or in a conda env named ocrhub.</span>
+              <input className="input" value={draft.bin} placeholder={ctx.bundled ? "the one inside the app (recommended)" : "found automatically"} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
+              <span className="hint">{ctx.bundled
+                ? <>Leave empty to use the Hibr inside the app. To use one you installed with pip instead (for example with more engines), enter its <code>hibr</code> command.</>
+                : <>The app starts <code>hibr serve</code> with this command. Leave empty to find it on PATH or in a conda env named ocrhub.</>}</span>
             </div>
             <div className="field">
               <label>Models folder (HIBR_HOME)</label>
@@ -117,7 +120,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
           <div className="panel">
             <h2>Cloud engines (optional)</h2>
             <span className="hint">
-              Gemini, Mistral, Claude, OpenAI and OpenRouter use your own API key. Pages you read with them are uploaded
+              Gemini, Mistral, Claude, OpenAI, OpenRouter, Groq, Google Cloud Vision and OCR.space use your own API key. Pages you read with them are uploaded
               to that company and may cost money. Hibr never uses them unless you pick them. Keys are stored in the
               models folder (keys.json) and only shown masked.
             </span>
@@ -133,6 +136,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
                     <button className="btn ghost danger" onClick={async () => { await api.removeKey(k.provider); loadKeys(); ctx.refresh(); }}>Remove</button>}
                 </div>
                 {!k.set && <span className="hint">Get a key: <Link url={k.get_key_url}>{k.get_key_url}</Link></span>}
+                <CloudModelPicker provider={k.provider} keySet={k.set} toast={ctx.toast} />
               </div>
             ))}
           </div>
@@ -140,6 +144,8 @@ export function Settings({ ctx }: { ctx: Ctx }) {
           <div className="panel">
             <h2>About</h2>
             <span className="hint">Hibr (حبر, “ink”) · Apache-2.0 · Engines and models keep their own licences. Everything runs on this computer unless you pick a cloud engine.</span>
+            <div style={{ marginTop: 10 }}><button className="btn" onClick={ctx.setup}>Run setup again</button>
+              <span className="hint" style={{ marginInlineStart: 10 }}>Choose languages and get the engines that suit them.</span></div>
           </div>
         </div>
       </div>

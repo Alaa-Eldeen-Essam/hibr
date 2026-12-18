@@ -88,3 +88,21 @@ def test_cli_without_a_terminal_prints_the_pull_commands(core_only, monkeypatch,
     out = CliRunner().invoke(app, ["run", str(img), "-l", "ar,en"])
     assert out.exit_code == 1
     assert "Recommended: nuqta" in out.output and "hibr pull llama.cpp && hibr pull nuqta" in out.output
+
+
+def test_setup_lists_every_option_one_click_first(core_only, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from hibr.server import app
+
+    monkeypatch.setattr(rec_mod, "download_sizes", lambda models: [{"name": m, "bytes": 10**6} for m in models])
+    monkeypatch.setattr("hibr.config.gpu_info", lambda: {"kind": None, "name": None, "memory_mb": None})
+    r = TestClient(app).get("/api/setup", params={"langs": "en"}).json()
+    names = [o["engine"] for o in r["options"]]
+    first_pip = next(i for i, o in enumerate(r["options"]) if o["pip"])
+    assert all(not o["pip"] for o in r["options"][:first_pip])  # one-click options come first
+    assert {"lighton-ocr", "glm-ocr"} <= set(names[:first_pip]) and "rapidocr" in names[first_pip:]
+    lighton = r["options"][names.index("lighton-ocr")]
+    assert lighton["downloads"][0]["bytes"] == 10**6 and lighton["ready"] is False
+    assert r["options"][names.index("rapidocr")]["downloads"] == []  # needs its package; nothing Hibr can size
+    assert r["gpu"]["kind"] is None

@@ -23,7 +23,9 @@ any of them through the same API, and compare the results.
 
 ## Install
 
-You need Python 3.10 or newer.
+**Desktop app:** download it from [Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest); it needs nothing else (see [Desktop app](#desktop-app)).
+
+**Command line, API and Python library:** you need Python 3.10 or newer.
 
 **1. Install Hibr.** The words in brackets are optional parts ("extras"); list the ones you want, separated by commas.
 
@@ -34,9 +36,10 @@ pip install "hibr[rapidocr,server,pdf]"   # or add one engine
 pip install "hibr[all,server,pdf]"        # everything: every local engine, the desktop app's backend, PDF export
 ```
 
-Plain `hibr` already reads with `nuqta` (Arabic and English, after `hibr pull llama.cpp` and `hibr pull nuqta`), the
-cloud engines `gemini`, `mistral`, `openai` and `openrouter` (with your key), and your own model server. Add an
-engine's extra later whenever you want it.
+Plain `hibr` already reads with the models that run on llama.cpp (after `hibr pull llama.cpp` and a model):
+`lighton-ocr` (English and other European languages, Chinese, Japanese), `glm-ocr` (Chinese, English, French,
+Spanish, Russian, German, Japanese, Korean), `typhoon-ocr` (Thai), `nuqta` (Arabic) and any `hf:` model; also the
+cloud engines (with your key) and your own model server. Add an engine's extra later whenever you want it.
 
 | Extra | What it adds |
 |---|---|
@@ -47,24 +50,25 @@ engine's extra later whenever you want it.
 | `claude` | The Anthropic library for the `claude` cloud engine (the other cloud engines need no extra). |
 | `all` | All of the engines above, plus `claude`. It does not include `server` or `pdf`. |
 
-`nuqta` needs no extra: it runs on llama.cpp, which Hibr downloads with `hibr pull llama.cpp`.
+The llama.cpp models need no extra: Hibr downloads llama.cpp itself with `hibr pull llama.cpp`.
 
 **2. Download models.** Nothing downloads until you ask; Hibr shows every file and its size first.
 
 ```bash
 hibr catalog                          # what can be pulled
-hibr pull llama.cpp && hibr pull nuqta  # e.g. the Arabic model
-hibr pull paddle:ar                   # engines with one model per language take the language after ':'
+hibr pull llama.cpp && hibr pull lighton-ocr  # e.g. a model for English and other European languages
+hibr pull paddle:hi                   # engines with one model per language take the language after ':'
 ```
 
 **3. Read a document.**
 
 ```bash
-hibr run scan.pdf -l ar,en
+hibr run scan.pdf -l fr,en            # the languages in the document; Hibr picks the engine
 ```
 
-The desktop app for Windows, macOS and Linux is on the
-[Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest) page; see [Desktop app](#desktop-app) below.
+**Not a programmer?** Get the desktop app for Windows, macOS or Linux from the
+[Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest) page instead: one download, no Python needed;
+see [Desktop app](#desktop-app) below.
 
 ## Desktop app
 
@@ -73,9 +77,19 @@ tables, and right-to-left lines stay right to left.
 
 - **Read:** hover a line to see its box. The footer says which engine `auto` chose and why, and how many lines have
   low confidence; click that count to jump to each one.
+- **Cloud models:** under each cloud key in Settings, pick the model that provider uses: suggestions come from the
+  provider's own model list (only the models that read images, where the list says so), or type any name. The
+  choice also applies in the CLI (`hibr cloud use <provider> <model>`) and the API.
 - **Prompt:** models that read with a prompt (the local vision-language models and the cloud chat engines) show a
   Prompt button: see the default, edit it, save your own, or go back to the default. Saved prompts also apply in the
   CLI and the API.
+- **Engine packs:** the desktop app comes without OCR engines. Models → Engine packs installs one (Paddle, EasyOCR,
+  RapidOCR, docTR, Surya, Tesseract's Python link, Claude) after showing what pip will download and its size; the
+  packs live in the models folder (`HIBR_HOME/env`), so app updates keep them. With a pip install of Hibr the app
+  shows the `pip install` command instead of changing your Python.
+- **First launch:** a short setup asks which languages your documents are in, says what GPU it found, and lists
+  the engines that read those languages, ranked, with download size, hardware and licence. Tick one or more and
+  download, or add a cloud key instead, or skip. Run it again from Settings.
 - **First scan:** if no installed engine reads your languages, Hibr shows the model it recommends for them, why, each
   download and its size, the hardware it wants and anything else it needs, and downloads only when you click.
 - **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
@@ -94,17 +108,17 @@ tables, and right-to-left lines stay right to left.
 |---|---|---|
 | ![Compare](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/compare.png) | ![Models](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/models.png) | ![Light theme](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read-light.png) |
 
-The app is a small native window (Tauri; the Windows installer is about 3 MB). It starts the Hibr engine
+The app is a small native window (Tauri; the Windows installer is about 37 MB, including its own Python). It starts the Hibr engine
 (`hibr serve`) in the background and stops it when you close the window.
 
-**Install:** first install Hibr with the `server` extra (step 1 of [Install](#install), e.g.
-`pip install "hibr[all,server,pdf]"`), then download the app for your system from
-[Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest):
+**Install:** download the app for your system from
+[Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest). It brings its own Python with Hibr, so
+nothing else is needed; a short setup on first launch helps you get the engines for your languages.
 
 | System | File |
 |---|---|
 | Windows | `Hibr_<version>_x64-setup.exe` (or `.msi`) |
-| macOS (Apple silicon and Intel) | `Hibr_<version>_universal.dmg` |
+| macOS (Apple silicon) | `Hibr_<version>_aarch64.dmg` (Intel Macs: `pip install hibr`) |
 | Linux | `.AppImage`, `.deb` or `.rpm` |
 
 The installers are not code-signed yet; check a download with its checksum or build attestation instead ([code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md)).
@@ -114,8 +128,8 @@ app is damaged, run `xattr -cr /Applications/Hibr.app`.
 **Verify a download:** each release has a `SHA256SUMS.txt`, and GitHub can confirm a file was built by this
 repository's workflow: `gh attestation verify <file> -R Alaa-Eldeen-Essam/hibr`.
 
-The app looks for the `hibr` command on PATH and in the usual pip, pipx, Homebrew and conda folders; you can also
-set its path in Settings.
+The app runs the Hibr inside it. To use a Hibr you installed with pip instead (for example with all engines), enter
+its `hibr` command in Settings → Where Hibr runs.
 
 Build it from source:
 
@@ -131,21 +145,23 @@ Screenshots are taken from the real app with `scripts/take_screenshots.ps1` on t
 
 ```bash
 hibr catalog                          # what you can pull
-hibr pull nuqta                       # shows every file and its size, then asks
+hibr pull glm-ocr                     # shows every file and its size, then asks
 hibr languages paddle                 # the languages one engine reads, by name, with their codes
-hibr pull tesseract:ar+fr             # one pack per language for paddle, easyocr and tesseract
+hibr pull tesseract:de+fr             # one pack per language for paddle, easyocr and tesseract
 hibr list                             # installed models
-hibr run invoice.pdf -l ar,en         # best installed engine for the languages (and says why it chose it)
+hibr run invoice.pdf -l de,en         # best installed engine for the languages (and says why it chose it)
 hibr run scan.png -m surya -f md      # pick the engine and the output format
 hibr batch ./scans -r -f md           # every image and PDF in a folder; skips files already done
 hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the provider's own response
-hibr compare scan.png -m surya,nuqta,tesseract -l ar,en
+hibr compare scan.png -m surya,glm-ocr,paddle -l ja   # also: -l ar,en, -l hi, -l ru ...
 hibr engines                          # every engine, installed or not, with its licence
 hibr key set gemini                   # a cloud key, typed without echo (also: hibr key list, hibr key rm)
 hibr server url http://localhost:1234/v1   # your own model server (LM Studio here; Ollama is the default)
 hibr server models                    # its models; read with one: hibr run scan.png -m server:<model>
 hibr serve                            # the REST API below
-hibr rm nuqta
+hibr rm glm-ocr
+hibr cloud models openrouter          # a cloud provider's models (from its own list); * marks the one in use
+hibr cloud use openrouter x-ai/grok-4.7   # use it from now on (also in the app); 'default' goes back
 hibr prompt deepseek-ocr               # the prompt a model reads with; hibr prompt <engine> "…" saves your own,
                                       #   --reset goes back to the default; hibr run … --prompt "…" for one run
 hibr -h                               # help; every command has -h too (hibr run -h)
@@ -163,8 +179,8 @@ file. Without a terminal to ask in, it prints the `hibr pull` commands instead.
 
 ```bash
 hibr serve                              # http://127.0.0.1:8765  ·  interactive docs at /docs
-curl -F file=@invoice.pdf -F engine=surya -F langs=ar,en http://127.0.0.1:8765/api/ocr
-curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/ocr -o scan.ocr.pdf
+curl -F file=@invoice.pdf -F engine=surya -F langs=fr,en http://127.0.0.1:8765/api/ocr
+curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -o scan.ocr.pdf
 ```
 
 | Endpoint | What it does |
@@ -174,13 +190,16 @@ curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/oc
 | `POST /api/compare` | Several engines on the same file |
 | `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
+| `GET`/`PUT /api/cloud-models?provider=…` | A cloud provider's models (its own list) and the one in use; `PUT {"model": "…"}` chooses one, `null` resets |
 | `GET`/`PUT /api/prompts?engine=…` | The prompt an engine reads with (default, saved); `PUT {"prompt": "…"}` saves your own, `null` resets. `/api/ocr` also takes `prompt` for one request |
-| `GET /api/recommend?langs=ar,en` | What to download when no engine reads these languages (`/api/ocr` answers 424 with `no_engine`) |
+| `GET /api/packs` · `GET /api/packs/plan?pack=…` · `POST /api/packs/install` | Engine packs: what is installed, what a pack downloads (sizes from pip), and installing one (desktop app only; streams pip's progress) |
+| `GET /api/setup?langs=de,en` | The first-launch list: the GPU found and every local engine for these languages, ranked, with download sizes |
+| `GET /api/recommend?langs=hi` | What to download when no engine reads these languages (`/api/ocr` answers 424 with `no_engine`) |
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
 | `DELETE /api/models/{name}` | Delete a model |
 
-Searchable PDFs keep the page image and add an invisible text layer on the OCR boxes. Arabic and mixed
-Arabic-English text copies and searches in the right order in Chrome, Edge and other pdfium-based viewers (tested in
+Searchable PDFs keep the page image and add an invisible text layer on the OCR boxes. Right-to-left and mixed text
+(for example Arabic with English) copies and searches in the right order in Chrome, Edge and other pdfium-based viewers (tested in
 `tests/test_pdf.py`); other PDF readers can order right-to-left text differently, so when you need the exact text in
 code, use the JSON or text output.
 
@@ -192,13 +211,13 @@ second. The API listens on 127.0.0.1 by default and has no authentication.
 ```python
 from hibr import OCR
 
-result = OCR("surya", langs="ar,en").read("invoice.pdf")
+result = OCR("surya", langs="fr,en").read("invoice.pdf")
 print(result.text)           # plain text
 print(result.to_markdown())  # Markdown (headings from layout-aware engines)
 print(result.to_json())      # lines with boxes and confidences
 ```
 
-`OCR("auto", langs="ar")` picks the best installed engine for the script (Arabic, Latin, Chinese, Japanese/Korean or other) and the
+`OCR("auto", langs="ja")` picks the best installed engine for the script (Arabic, Latin, Chinese, Japanese/Korean or other) and the
 hardware, following the [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md); `ocr.auto_reason` says why. It never picks a cloud engine.
 `OCR(..., keep_raw=True)` keeps each cloud provider's own response in `page.raw`, and
 `ocr.read_region(image, (x1, y1, x2, y2))` re-reads one area of a page.
@@ -252,32 +271,36 @@ Samples from public test sets in seven scripts, run on one laptop (RTX 3060). Ch
 better; word or character F1, higher is better. `gemini` (cloud) was run on 30 samples per set. Full tables, times,
 sources and method: [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md).
 
-**Arabic and English**
+**Printed documents**
 
-| Engine | Arabic books (CER) | Arabic lines (CER) | Arabic slides (CER) | Arabic handwriting (CER) | English forms (word F1) | English handwriting (CER) |
-|---|---|---|---|---|---|---|
-| `nuqta` | 0.043 | **0.014** | **0.088** | **0.153** | – | – |
-| `gemini` | **0.040** | 0.305 | 0.288 | 0.323 | 0.780 | **0.036** |
-| `surya` | 0.090 | 0.057 | 0.078 ¹ | 0.341 | 0.759 | 0.076 |
-| `easyocr` | 0.195 | 0.066 | 0.332 | 0.474 | 0.468 | 0.516 |
-| `paddle` | 0.204 | 0.235 | 0.627 | 0.531 | **0.809** | 0.196 |
-| `tesseract` | 0.324 | 0.127 | 0.421 | 0.700 | 0.555 | 0.570 |
-| `rapidocr` | – | – | – | – | 0.772 | 0.352 |
-| `doctr` | – | – | – | – | 0.757 | 0.464 |
+| Engine | English forms (word F1) | Chinese forms (char F1) | Japanese forms (char F1) | Hindi lines (CER) | Arabic books (CER) | Arabic lines (CER) | Russian printed ² (CER) |
+|---|---|---|---|---|---|---|---|
+| `paddle` | **0.809** | **0.990** | **0.974** | 0.095 | 0.204 | 0.235 | 0.506 |
+| `gemini` | 0.780 | 0.903 | 0.828 | **0.063** | **0.040** | 0.305 | 0.550 |
+| `surya` | 0.759 | 0.908 | 0.918 | 0.160 | 0.090 | 0.057 | **0.447** |
+| `rapidocr` | 0.772 | **0.990** | – | – | – | – | – |
+| `doctr` | 0.757 | – | – | – | – | – | – |
+| `easyocr` | 0.468 | 0.867 | 0.887 | 0.216 | 0.195 | 0.066 | 0.616 |
+| `tesseract` | 0.555 | 0.743 | 0.816 | 0.242 | 0.324 | 0.127 | 0.655 |
+| `nuqta` | – | – | – | – | 0.043 | **0.014** | – |
+
+**Handwriting**
+
+| Engine | English lines (CER) | Russian words (CER) | Arabic lines (CER) |
+|---|---|---|---|
+| `gemini` | **0.036** | **0.344** | 0.323 |
+| `surya` | 0.076 | 0.562 | 0.341 |
+| `paddle` | 0.196 | 0.846 | 0.531 |
+| `rapidocr` | 0.352 | – | – |
+| `doctr` | 0.464 | – | – |
+| `easyocr` | 0.516 | 0.892 | 0.474 |
+| `tesseract` | 0.570 | 0.997 | 0.700 |
+| `nuqta` | – | – | **0.153** |
+
+Arabic slides (CER): `nuqta` 0.088, `surya` 0.078 ¹, `gemini` 0.288, `tesseract` 0.421, `easyocr` 0.332, `paddle` 0.627.
+The newer llama.cpp models (`lighton-ocr`, `glm-ocr`, `minicpm-ocr`, `typhoon-ocr`, …) are not in this benchmark yet.
 
 ¹ Without one slide where Surya returned 1,538 characters of repeated text for a one-character line (15.46 with it).
-
-**Other scripts**
-
-| Engine | Hindi lines (CER) | Russian handwriting (CER) | Russian printed ² (CER) | Chinese forms (char F1) | Japanese forms (char F1) |
-|---|---|---|---|---|---|
-| `gemini` | **0.063** | **0.344** | 0.550 | 0.903 | 0.828 |
-| `paddle` | 0.095 | 0.846 | 0.506 | **0.990** | **0.974** |
-| `surya` | 0.160 | 0.562 | **0.447** | 0.908 | 0.918 |
-| `easyocr` | 0.216 | 0.892 | 0.616 | 0.867 | 0.887 |
-| `tesseract` | 0.242 | 0.997 | 0.655 | 0.743 | 0.816 |
-| `rapidocr` | – | – | – | **0.990** | – |
-
 ² A synthetic stress test (mixed fonts, letter-spacing, distorted words), so every engine scores low.
 
 ## Licence

@@ -72,6 +72,26 @@ def has_gpu() -> bool:
     return _gpu
 
 
+def gpu_info() -> dict:
+    """{"kind": "nvidia" | "apple" | None, "name": str | None, "memory_mb": int | None} for the setup screen."""
+    import platform
+    import shutil
+    import subprocess
+
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        return {"kind": "apple", "name": "Apple silicon", "memory_mb": None}
+    smi = shutil.which("nvidia-smi")
+    if smi:
+        try:
+            out = subprocess.run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=10).stdout.strip().splitlines()
+            name, mem = (p.strip() for p in out[0].split(",", 1))
+            return {"kind": "nvidia", "name": name, "memory_mb": int(float(mem))}
+        except Exception:
+            return {"kind": "nvidia", "name": "NVIDIA GPU", "memory_mb": None}
+    return {"kind": None, "name": None, "memory_mb": None}
+
+
 # ---------------------------------------------------------------- settings shared by the CLI, API and app
 
 DEFAULT_SERVER_URL = "http://localhost:11434/v1"  # Ollama's OpenAI-compatible API
