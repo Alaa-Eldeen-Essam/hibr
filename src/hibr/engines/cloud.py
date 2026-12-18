@@ -94,6 +94,7 @@ def markdown_to_lines(md: str) -> list[Line]:
             table = []
         if not s or s.startswith("![") or s == "---":
             continue
+        s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), s)  # **bold** markers
         m = re.match(r"^(#{1,6})\s+(.*)", s)
         if m:
             lines.append(Line(m.group(2).strip(), label="Title" if len(m.group(1)) == 1 else "SectionHeader"))
@@ -261,12 +262,13 @@ class Server(OpenAICompatible):
     provider = "server"
     cloud = False  # the user chose the URL; by default it is this computer
     description = ("Your own OpenAI-compatible server (Ollama, LM Studio, vLLM): server:<model>, e.g. server:qwen3-vl:8b; "
-                   "URL from HIBR_SERVER_URL (default Ollama, http://localhost:11434/v1)")
+                   "set its address with `hibr server url` (default Ollama, http://localhost:11434/v1)")
     licence = "the model's licence"
 
     def url(self) -> str:
-        base = os.environ.get("HIBR_SERVER_URL", "http://localhost:11434/v1")
-        return base.rstrip("/") + "/chat/completions"
+        from ..config import server_url
+
+        return server_url()[0] + "/chat/completions"
 
     def check(self):
         self.key, _ = keys.get("server")  # optional
@@ -390,3 +392,24 @@ class Claude(CloudEngine):
             raise HibrError("claude declined to read this page")
         text = "".join(b.text for b in resp.content if b.type == "text")
         return pixel_lines(text, image.width / w, image.height / h)
+
+
+def server_models(timeout: float = 4.0) -> dict:
+    """Ask the user's model server which models it has (GET /models). Never raises: reports the error instead."""
+    from ..config import server_url
+
+    url, source = server_url()
+    key, _ = keys.get("server")
+    req = urllib.request.Request(url + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.load(r)
+        models = sorted({m.get("id") for m in data.get("data", []) if isinstance(m, dict) and m.get("id")})
+        return {"url": url, "source": source, "reachable": True, "models": models, "error": None, "key_set": bool(key)}
+    except urllib.error.HTTPError as e:
+        why = f"the server answered {e.code}" + (" (it wants an API key: hibr key set server)" if e.code in (401, 403) else "")
+    except (urllib.error.URLError, OSError) as e:
+        why = f"no server answers at {url} ({getattr(e, 'reason', e)})"
+    except ValueError:
+        why = "the server's answer is not an OpenAI-compatible model list"
+    return {"url": url, "source": source, "reachable": False, "models": [], "error": why, "key_set": bool(key)}

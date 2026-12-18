@@ -50,10 +50,12 @@ LATIN = {"en", "fr", "de", "es", "it", "pt", "nl", "da", "fi", "no", "sv", "pl",
 
 
 def script_group(langs: list[str]) -> str:
-    """The script family that decides which engine reads a page best: arabic, cjk, latin or other."""
+    """The script family that decides which engine reads a page best: arabic, chinese, cjk, latin or other."""
     s = set(langs)
     if s & ARABIC_SCRIPT:
         return "arabic"
+    if "zh" in s and s <= LATIN | {"zh"}:
+        return "chinese"
     if s & CJK:
         return "cjk"
     if s <= LATIN:

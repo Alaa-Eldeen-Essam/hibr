@@ -167,3 +167,57 @@ def test_pdf_from_an_edited_result_keeps_the_edits():
     text = pypdfium2.PdfDocument(r.content)[0].get_textpage().get_text_range()
     assert "EDITED BY HAND 42" in text
     assert client.post("/api/pdf", files={"file": IMG.open("rb")}, data={"result": "{}"}).status_code == 422
+
+
+@pytest.fixture
+def fake_model_server():
+    """A tiny OpenAI-compatible server (like Ollama or LM Studio) on a free local port."""
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _json(self, body):
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self._json({"object": "list", "data": [{"id": "qwen3-vl:8b"}, {"id": "llava:7b"}]})
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self._json({"choices": [{"message": {"content": '{"lines": [{"text": "Invoice No. 2025-117"}]}'}}]})
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/v1"
+    srv.shutdown()
+
+
+def test_model_server_set_list_and_read(tmp_path, monkeypatch, fake_model_server):
+    import hibr.server as srv
+
+    monkeypatch.setenv("HIBR_HOME", str(tmp_path))
+    monkeypatch.delenv("HIBR_SERVER_URL", raising=False)
+    monkeypatch.setattr(srv, "_pool", {})
+    assert client.get("/api/server").json()["url"] == "http://localhost:11434/v1"  # Ollama by default
+    assert client.put("/api/server", json={"url": "localhost:1234"}).status_code == 422
+    info = client.put("/api/server", json={"url": fake_model_server + "/"}).json()
+    assert info["reachable"] and info["models"] == ["llava:7b", "qwen3-vl:8b"] and info["url"] == fake_model_server
+    assert json.loads((tmp_path / "settings.json").read_text())["server_url"] == fake_model_server
+    r = client.post("/api/ocr", files={"file": IMG.open("rb")}, data={"engine": "server:qwen3-vl:8b", "langs": "en"})
+    assert r.status_code == 200 and r.json()["text"] == "Invoice No. 2025-117"
+    assert client.put("/api/server", json={"url": None}).json()["url"] == "http://localhost:11434/v1"
+
+
+def test_model_server_down_is_reported_not_raised(tmp_path, monkeypatch):
+    monkeypatch.setenv("HIBR_HOME", str(tmp_path))
+    monkeypatch.setenv("HIBR_SERVER_URL", "http://127.0.0.1:9/v1")  # nothing listens on port 9
+    info = client.get("/api/server").json()
+    assert info["reachable"] is False and "no server answers" in info["error"] and info["source"].startswith("environment")

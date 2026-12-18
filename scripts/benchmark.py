@@ -1,15 +1,19 @@
-"""Score Hibr's local engines on public OCR test sets and write docs/benchmark.md.
+"""Score Hibr's engines on public OCR test sets and write docs/benchmark.md.
 
 Data (download yourself; only scores are published):
   KITAB-Bench OCR (MIT): ahmedheakl/arocrbench_hindawi, _patsocr, _isippt   -> <data>/hindawi, patsocr, isippt
   FUNSD test (research use): docld/funsd-bench                              -> <data>/funsd
+  Handwriting, Hindi, Russian, Chinese and Japanese samples: python scripts/bench_fetch.py --data <data>
 
     python scripts/benchmark.py --data D:/hibr_bench/data --out D:/hibr_bench/results.json [--limit 50]
 
 Metrics
-  Arabic (KITAB):  CER and WER after whitespace normalisation; CER* also ignores diacritics and tatweel,
+  Arabic (KITAB, KHATT): CER and WER after whitespace normalisation; CER* also ignores diacritics and tatweel,
                    because engines differ in whether they keep tashkeel.
-  English (FUNSD): order-free word F1, because FUNSD's ground truth has no reliable reading order.
+  Lines (IAM, Hindi, Russian): CER and WER after whitespace normalisation.
+  English forms (FUNSD): order-free word F1, because form ground truth has no reliable reading order.
+  Chinese/Japanese forms (XFUND): order-free character F1 (no spaces between words in these scripts).
+  Cloud engines (gemini) read at most 30 samples per set, to stay inside a free-tier quota.
 Times are the median seconds per item with the engine already loaded.
 """
 from __future__ import annotations
@@ -51,6 +55,15 @@ def wer(ref: str, hyp: str) -> float:
     return Levenshtein.distance(r, h) / max(1, len(r))
 
 
+def char_f1(ref: str, hyp: str) -> float:
+    r, h = Counter(ref.replace(" ", "")), Counter(hyp.replace(" ", ""))
+    common = sum((r & h).values())
+    if not common:
+        return 0.0
+    p, rc = common / sum(h.values()), common / sum(r.values())
+    return 2 * p * rc / (p + rc)
+
+
 def word_f1(ref: str, hyp: str) -> float:
     r, h = Counter(ref.lower().split()), Counter(hyp.lower().split())
     common = sum((r & h).values())
@@ -79,23 +92,45 @@ def funsd(path: Path, limit: int):
         yield Image.open(img).convert("RGB"), words
 
 
+def folder(path: Path, limit: int):
+    """Samples written by scripts/bench_fetch.py: labels.jsonl + images/."""
+    for line in (path / "labels.jsonl").read_text(encoding="utf-8").splitlines()[:limit]:
+        item = json.loads(line)
+        yield Image.open(path / item["image"]).convert("RGB"), item["text"]
+
+
+AR = ["surya", "nuqta", "paddle", "easyocr", "tesseract", "gemini"]
+EN = ["surya", "paddle", "paddle:server", "easyocr", "tesseract", "rapidocr", "doctr", "gemini"]
+OTHER = ["surya", "paddle", "easyocr", "tesseract", "gemini"]
 SETS = {
-    "hindawi": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "text", n), what="Arabic book pages"),
-    "patsocr": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "answer", n), what="Arabic printed lines"),
-    "isippt": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "text", n), what="Arabic slide lines"),
-    "funsd": dict(lang="en", kind="en", load=funsd, what="English scanned forms"),
+    "hindawi": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "text", n), what="Arabic book pages", engines=AR),
+    "patsocr": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "answer", n), what="Arabic printed lines", engines=AR),
+    "isippt": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "text", n), what="Arabic slide lines", engines=AR),
+    "khatt": dict(lang="ar", kind="ar", load=folder, what="Arabic handwriting lines", engines=AR),
+    "funsd": dict(lang="en", kind="en", load=funsd, what="English scanned forms", engines=EN),
+    "iam": dict(lang="en", kind="line", load=folder, what="English handwriting lines",
+                engines=["surya", "paddle", "easyocr", "tesseract", "rapidocr", "doctr", "gemini"]),
+    "hindi": dict(lang="hi", kind="line", load=folder, what="Hindi printed lines (Devanagari)", engines=OTHER),
+    "ru_printed": dict(lang="ru", kind="line", load=folder, what="Russian printed lines (Cyrillic), a synthetic stress test: mixed fonts, letter-spacing, distorted words", engines=OTHER),
+    "ru_hand": dict(lang="ru", kind="line", load=folder, what="Russian handwritten words (Cyrillic)", engines=OTHER),
+    "xfund_zh": dict(lang="zh", kind="chars", load=folder, what="Chinese scanned forms",
+                     engines=["surya", "paddle", "paddle:server", "easyocr", "tesseract", "rapidocr", "gemini"]),
+    "xfund_ja": dict(lang="ja", kind="chars", load=folder, what="Japanese scanned forms",
+                     engines=["surya", "paddle", "paddle:server", "easyocr", "tesseract", "gemini"]),
 }
-ENGINES = {
-    "ar": ["surya", "nuqta", "paddle", "easyocr", "tesseract"],
-    "en": ["surya", "paddle", "paddle:server", "easyocr", "tesseract", "rapidocr", "doctr"],
-}
+CLOUD_LIMIT = 30
 
 
 def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None):
     results = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
     for name, spec in SETS.items():
-        items = list(spec["load"](data / name, limit[name]))
-        for engine in ENGINES[spec["kind"]]:
+        if not (data / name).exists():
+            print(f"{name}: no data in {data / name}, skipped")
+            continue
+        all_items = list(spec["load"](data / name, limit[name]))
+        for engine in spec["engines"]:
+            cloud = engine.split(":")[0] in ("gemini", "mistral", "claude", "openai", "openrouter")
+            items = all_items[:CLOUD_LIMIT] if cloud else all_items
             if only and engine not in only:
                 continue
             key = f"{name}/{engine}"
@@ -104,29 +139,45 @@ def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None):
             try:
                 ocr = OCR(engine, langs=spec["lang"])
                 ocr.read_images([items[0][0]])  # warm-up: load models before timing
-            except HibrError as e:
-                results[key] = {"error": str(e)}
+            except Exception as e:  # an engine that cannot start is reported, the run goes on
+                results[key] = {"error": f"{type(e).__name__}: {str(e).splitlines()[0][:80] if str(e) else ''}"}
+                out.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
                 continue
-            scores, times = [], []
+            scores, times, failed = [], [], 0
             for img, ref in items:
-                t = time.perf_counter()
-                try:
-                    hyp = ocr.read_images([img]).text
-                except Exception as e:  # count a crash as an empty answer
-                    hyp = ""
-                    print(f"  {key}: {type(e).__name__}: {e}")
+                hyp, t = "", time.perf_counter()
+                for attempt in range(4 if cloud else 1):
+                    try:
+                        t = time.perf_counter()
+                        hyp = ocr.read_images([img]).text
+                        break
+                    except Exception as e:  # cloud: wait out rate limits; local: count a crash as an empty answer
+                        print(f"  {key}: {type(e).__name__}: {str(e)[:120]}")
+                        if cloud and attempt < 3 and any(c in str(e) for c in ("429", "503", "500", "rate", "reach")):
+                            time.sleep(30 * (attempt + 1))
+                        else:
+                            failed += 1
+                            break
                 times.append(time.perf_counter() - t)
+                if cloud:
+                    time.sleep(4)  # free tiers allow about 15 requests a minute
                 ref_n, hyp_n = norm(ref), norm(hyp)
                 if spec["kind"] == "ar":
                     scores.append((cer(ref_n, hyp_n), wer(ref_n, hyp_n),
                                    cer(strip_diacritics(ref_n), strip_diacritics(hyp_n))))
+                elif spec["kind"] == "line":
+                    scores.append((cer(ref_n, hyp_n), wer(ref_n, hyp_n)))
+                elif spec["kind"] == "chars":
+                    scores.append((char_f1(ref_n, hyp_n),))
                 else:
                     scores.append((word_f1(ref_n, hyp_n),))
             cols = list(zip(*scores))
-            results[key] = {"n": len(items), "median_s": round(statistics.median(times), 2),
-                            **({"cer": statistics.mean(cols[0]), "wer": statistics.mean(cols[1]),
-                                "cer_nodiac": statistics.mean(cols[2])} if spec["kind"] == "ar"
-                               else {"word_f1": statistics.mean(cols[0])})}
+            metric = ({"cer": statistics.mean(cols[0]), "wer": statistics.mean(cols[1]),
+                       "cer_nodiac": statistics.mean(cols[2])} if spec["kind"] == "ar"
+                      else {"cer": statistics.mean(cols[0]), "wer": statistics.mean(cols[1])} if spec["kind"] == "line"
+                      else {"char_f1": statistics.mean(cols[0])} if spec["kind"] == "chars"
+                      else {"word_f1": statistics.mean(cols[0])})
+            results[key] = {"n": len(items), "median_s": round(statistics.median(times), 2), "failed": failed, **metric}
             print(key, results[key], flush=True)
             out.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     return results
@@ -138,6 +189,11 @@ def _os_name() -> str:
     if sys.platform == "win32":  # platform.release() says "10" on Windows 11
         return f"Windows {'11' if sys.getwindowsversion().build >= 22000 else '10'}"
     return f"{platform.system()} {platform.release()}"
+
+
+def _secs(v: dict) -> str:
+    """Seconds per item, plus how many items the engine failed on (a failed item scores as an empty answer)."""
+    return f"{v['median_s']}" + (f" ({v['failed']} of {v['n']} failed)" if v.get("failed") else "")
 
 
 def report(results: dict, limit: dict[str, int]) -> str:
@@ -158,20 +214,33 @@ def report(results: dict, limit: dict[str, int]) -> str:
         rows = [(k.split("/")[1], v) for k, v in results.items() if k.startswith(name + "/")]
         if not rows:
             continue
-        lines += [f"## {name}: {spec['what']} ({limit[name]} samples)", ""]
-        if spec["kind"] == "ar":
+        lines += [f"## {name}: {spec['what']} ({limit[name]} samples; cloud engines {CLOUD_LIMIT})", ""]
+        if spec["kind"] == "line":
+            lines += ["| Engine | CER | WER | s / item |", "|---|---|---|---|"]
+            for eng, v in sorted(rows, key=lambda r: r[1].get("cer", 9)):
+                lines.append(f"| `{eng}` | – | – | {v['error']} |" if "error" in v else
+                             f"| `{eng}` | {v['cer']:.3f} | {v['wer']:.3f} | {_secs(v)} |")
+        elif spec["kind"] == "chars":
+            lines += ["| Engine | Character F1 | s / item |", "|---|---|---|"]
+            for eng, v in sorted(rows, key=lambda r: -r[1].get("char_f1", -1)):
+                lines.append(f"| `{eng}` | – | {v['error']} |" if "error" in v else
+                             f"| `{eng}` | {v['char_f1']:.3f} | {_secs(v)} |")
+        elif spec["kind"] == "ar":
             lines += ["| Engine | CER | CER* (no diacritics) | WER | s / item |", "|---|---|---|---|---|"]
             for eng, v in sorted(rows, key=lambda r: r[1].get("cer_nodiac", 9)):
                 lines.append(f"| `{eng}` | – | – | – | {v['error']} |" if "error" in v else
-                             f"| `{eng}` | {v['cer']:.3f} | {v['cer_nodiac']:.3f} | {v['wer']:.3f} | {v['median_s']} |")
+                             f"| `{eng}` | {v['cer']:.3f} | {v['cer_nodiac']:.3f} | {v['wer']:.3f} | {_secs(v)} |")
         else:
             lines += ["| Engine | Word F1 | s / item |", "|---|---|---|"]
             for eng, v in sorted(rows, key=lambda r: -r[1].get("word_f1", -1)):
                 lines.append(f"| `{eng}` | – | {v['error']} |" if "error" in v else
-                             f"| `{eng}` | {v['word_f1']:.3f} | {v['median_s']} |")
+                             f"| `{eng}` | {v['word_f1']:.3f} | {_secs(v)} |")
         lines.append("")
-    lines += ["Data: KITAB-Bench OCR track (MIT, Heakl et al., ACL Findings 2025) and the FUNSD test set "
-              "(Jaume et al., 2019; research use). The images are not redistributed here."]
+    lines += ["Data: KITAB-Bench OCR track incl. KHATT handwriting (MIT, Heakl et al., ACL Findings 2025); FUNSD test "
+              "(Jaume et al., 2019; research use); IAM handwriting lines (Marti and Bunke, 2002; research use, via "
+              "Teklia/IAM-line); OCR-Bench1000-Hindi (MIT); russian_ocr_small (CC BY 4.0); XFUND validation forms "
+              "(Xu et al., 2022; research use). Samples are spread evenly over each split "
+              "(`scripts/bench_fetch.py`). The images are not redistributed here."]
     return "\n".join(lines) + "\n"
 
 
@@ -180,11 +249,12 @@ if __name__ == "__main__":
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--report", type=Path, default=Path(__file__).resolve().parent.parent / "docs" / "benchmark.md")
-    ap.add_argument("--pages", type=int, default=50, help="hindawi and funsd pages")
-    ap.add_argument("--lines", type=int, default=100, help="patsocr and isippt lines")
+    ap.add_argument("--pages", type=int, default=50, help="pages per page-level set (hindawi, funsd, xfund_*)")
+    ap.add_argument("--lines", type=int, default=100, help="lines per line-level set")
     ap.add_argument("--engines", nargs="*")
     a = ap.parse_args()
-    limit = {"hindawi": a.pages, "funsd": a.pages, "patsocr": a.lines, "isippt": a.lines}
+    limit = {n: (a.pages if n in ("hindawi", "funsd", "xfund_zh", "xfund_ja") else a.lines) for n in SETS}
+    limit["ru_printed"] = min(limit["ru_printed"], 50)
     res = run(a.data, a.out, limit, a.engines)
     a.report.write_text(report(res, limit), encoding="utf-8")
     print("wrote", a.report)

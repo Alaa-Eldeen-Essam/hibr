@@ -83,6 +83,9 @@ def test_auto_routing_follows_script_and_hardware():
     assert names(["en"], False)[:2] == ["rapidocr", "doctr"]  # fast on CPU, close to the best
     assert names(["en"], True)[0] == "surya"
     assert names(["ja"], True)[0] == "paddle"
+    assert names(["zh"], True)[0] == "rapidocr"  # as accurate as paddle on Chinese forms, much faster
+    assert names(["zh", "en"], False)[0] == "rapidocr"
+    assert names(["zh", "ja"], False)[0] == "paddle"
     assert names(["ru"], False)[0] == "paddle"
     for langs in (["ar"], ["en"], ["zh"], ["hi"]):
         for gpu in (True, False):

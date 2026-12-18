@@ -79,7 +79,7 @@ export function Batch({ ctx }: { ctx: Ctx }) {
     <>
       <div className="topbar">
         <h1>Batch</h1>
-        <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} />
+        <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
         <LangPicker value={langs} onChange={setLangs} />
         <select className="select" value={format} onChange={(e) => setFormat(e.target.value as Format)} title="Save each result as">
           <option value="md">Markdown</option><option value="txt">Plain text</option>

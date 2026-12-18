@@ -45,8 +45,9 @@ tables, and right-to-left lines stay right to left.
 - **Save** as text, Markdown, JSON with boxes, or a **searchable PDF**; your edits are kept in every format.
 - **Compare** several engines on the same page, side by side.
 - **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file.
-- **Models:** see the download plan, pull and delete models. **Settings:** models folder, engine path and cloud keys.
-  Cloud engines ask before the first page leaves your computer.
+- **Models:** see the download plan, pull and delete models. **Settings:** models folder, engine path, cloud keys,
+  and your own model server (Ollama, LM Studio, vLLM): enter its address, test it, and its models appear in every
+  engine menu as `server:<model>`. Cloud engines ask before the first page leaves your computer.
 
 | Compare engines on the same page | Pull and manage models | Light theme |
 |---|---|---|
@@ -64,8 +65,12 @@ The app is a small native window (Tauri; the Windows installer is about 3 MB). I
 | macOS (Apple silicon and Intel) | `Hibr_<version>_universal.dmg` |
 | Linux | `.AppImage`, `.deb` or `.rpm` |
 
-The installers are not code-signed yet. On Windows, choose *More info → Run anyway*. On macOS, open the app once
-with right-click → *Open*; if macOS says the app is damaged, run `xattr -cr /Applications/Hibr.app`.
+The installers are not code-signed yet (Windows signing is applied for: [code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md)).
+On Windows, choose *More info → Run anyway*. On macOS, open the app once with right-click → *Open*; if macOS says the
+app is damaged, run `xattr -cr /Applications/Hibr.app`.
+
+**Verify a download:** each release has a `SHA256SUMS.txt`, and GitHub can confirm a file was built by this
+repository's workflow: `gh attestation verify <file> -R Alaa-Eldeen-Essam/hibr`.
 
 The app looks for the `hibr` command on PATH and in the usual pip, pipx, Homebrew and conda folders; you can also
 set its path in Settings.
@@ -94,6 +99,8 @@ hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the pr
 hibr compare scan.png -m surya,nuqta,tesseract -l ar,en
 hibr engines                          # every engine, installed or not, with its licence
 hibr key set gemini                   # a cloud key, typed without echo (also: hibr key list, hibr key rm)
+hibr server url http://localhost:1234/v1   # your own model server (LM Studio here; Ollama is the default)
+hibr server models                    # its models; read with one: hibr run scan.png -m server:<model>
 hibr serve                            # the REST API below
 hibr rm nuqta
 ```
@@ -115,6 +122,7 @@ curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/oc
 | `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response |
 | `POST /api/pdf` | A searchable PDF from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
+| `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
 | `DELETE /api/models/{name}` | Delete a model |
@@ -138,7 +146,7 @@ print(result.to_markdown())  # Markdown (headings from layout-aware engines)
 print(result.to_json())      # lines with boxes and confidences
 ```
 
-`OCR("auto", langs="ar")` picks the best installed engine for the script (Arabic, Latin, CJK or other) and the
+`OCR("auto", langs="ar")` picks the best installed engine for the script (Arabic, Latin, Chinese, Japanese/Korean or other) and the
 hardware, following the [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md); `ocr.auto_reason` says why. It never picks a cloud engine.
 `OCR(..., keep_raw=True)` keeps each cloud provider's own response in `page.raw`, and
 `ocr.read_region(image, (x1, y1, x2, y2))` re-reads one area of a page.
@@ -159,7 +167,7 @@ hardware, following the [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/bl
 | `claude` ☁ | Anthropic Claude with your API key (`pip install hibr[claude]`): lines with pixel boxes and labels (default `claude-opus-5-5`, any other with `claude:<model>`) | Anthropic API terms |
 | `openai` ☁ | OpenAI with your API key: any GPT vision model (default `gpt-6.1-terra`, e.g. `openai:gpt-6-luna`) | OpenAI API terms |
 | `openrouter` ☁ | Hundreds of vision models from one OpenRouter key: `openrouter:x-ai/grok-4.7`, `openrouter:qwen/qwen4-max`, … | OpenRouter and model terms |
-| `server` | Your own OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp): `server:<model>`, URL in `HIBR_SERVER_URL` (default Ollama), optional key in `HIBR_SERVER_KEY`. CLI, API and Python for now | the model's licence |
+| `server` | Your own OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp): `server:<model>`. Address from `hibr server url` or the app's Settings (default Ollama, `http://localhost:11434/v1`; `HIBR_SERVER_URL` overrides), optional key with `hibr key set server` | the model's licence |
 | `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`). Any Mistral vision chat model reads lines with boxes like Gemini: `mistral:mistral-medium-latest`, `mistral:mistral-small-latest`, `mistral:ministral-8b-latest` | Mistral API terms |
 
 ☁ Cloud engines upload the page to the provider and may cost money. Hibr never picks them on its own (`auto` is
@@ -177,25 +185,43 @@ Hibr grew out of the earlier experiments in
 
 ## Benchmark
 
-Samples from the KITAB-Bench OCR track (Arabic) and FUNSD (English forms), run on one laptop (RTX 3060).
-Character error rate (CER), lower is better; word F1, higher is better. Full tables, times and method:
-[docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md).
+Samples from public test sets in seven scripts, run on one laptop (RTX 3060). Character error rate (CER), lower is
+better; word or character F1, higher is better. `gemini` (cloud) was run on 30 samples per set. Full tables, times,
+sources and method: [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md).
 
-| Engine | Arabic books (CER) | Arabic lines (CER) | Arabic slides (CER) | English forms (word F1) |
-|---|---|---|---|---|
-| `nuqta` | **0.043** | **0.014** | 0.088 | – |
-| `surya` | 0.090 | 0.057 | 0.078 ¹ | 0.759 |
-| `easyocr` | 0.195 | 0.066 | 0.332 | 0.468 |
-| `paddle` | 0.204 | 0.235 | 0.627 | **0.809** |
-| `tesseract` | 0.324 | 0.127 | 0.421 | 0.555 |
-| `rapidocr` | – | – | – | 0.772 |
-| `doctr` | – | – | – | 0.757 |
+**Arabic and English**
+
+| Engine | Arabic books (CER) | Arabic lines (CER) | Arabic slides (CER) | Arabic handwriting (CER) | English forms (word F1) | English handwriting (CER) |
+|---|---|---|---|---|---|---|
+| `nuqta` | 0.043 | **0.014** | **0.088** | **0.153** | – | – |
+| `gemini` | **0.040** | 0.305 | 0.288 | 0.323 | 0.780 | **0.036** |
+| `surya` | 0.090 | 0.057 | 0.078 ¹ | 0.341 | 0.759 | 0.076 |
+| `easyocr` | 0.195 | 0.066 | 0.332 | 0.474 | 0.468 | 0.516 |
+| `paddle` | 0.204 | 0.235 | 0.627 | 0.531 | **0.809** | 0.196 |
+| `tesseract` | 0.324 | 0.127 | 0.421 | 0.700 | 0.555 | 0.570 |
+| `rapidocr` | – | – | – | – | 0.772 | 0.352 |
+| `doctr` | – | – | – | – | 0.757 | 0.464 |
 
 ¹ Without one slide where Surya returned 1,538 characters of repeated text for a one-character line (15.46 with it).
+
+**Other scripts**
+
+| Engine | Hindi lines (CER) | Russian handwriting (CER) | Russian printed ² (CER) | Chinese forms (char F1) | Japanese forms (char F1) |
+|---|---|---|---|---|---|
+| `gemini` | **0.063** | **0.344** | 0.550 | 0.903 | 0.828 |
+| `paddle` | 0.095 | 0.846 | 0.506 | **0.990** | **0.974** |
+| `surya` | 0.160 | 0.562 | **0.447** | 0.908 | 0.918 |
+| `easyocr` | 0.216 | 0.892 | 0.616 | 0.867 | 0.887 |
+| `tesseract` | 0.242 | 0.997 | 0.655 | 0.743 | 0.816 |
+| `rapidocr` | – | – | – | **0.990** | – |
+
+² A synthetic stress test (mixed fonts, letter-spacing, distorted words), so every engine scores low.
 
 ## Licence
 
 Apache-2.0. Each engine and model keeps its own licence (see the table above).
+[Code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md) · Hibr has no telemetry and sends nothing unless you pull a model
+or pick a cloud engine.
 
 ## Logo
 

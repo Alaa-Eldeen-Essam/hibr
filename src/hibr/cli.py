@@ -307,6 +307,38 @@ def compare(file: Path = typer.Argument(..., exists=True),
 
 key_app = typer.Typer(help="API keys for the optional cloud engines (gemini, mistral).", no_args_is_help=True)
 app.add_typer(key_app, name="key")
+server_app = typer.Typer(help="Your own OpenAI-compatible model server (Ollama, LM Studio, vLLM) for the `server` engine.",
+                         no_args_is_help=True)
+app.add_typer(server_app, name="server")
+
+
+@server_app.command("url")
+def server_url_cmd(url: Optional[str] = typer.Argument(None, help="e.g. http://localhost:1234/v1 (LM Studio); 'default' resets"),):
+    """Show or set the server's address. Saved in HIBR_HOME, shared with the API and the app."""
+    from . import config
+    from .engines.cloud import server_models
+
+    if url:
+        if url != "default" and not url.startswith(("http://", "https://")):
+            _fail("The address must start with http:// or https://")
+        config.set_setting("server_url", None if url == "default" else url.rstrip("/"))
+    info = server_models()
+    console.print(f"{info['url']}  [dim]({info['source']})[/]")
+    console.print(f"[green]✓[/] answers, {len(info['models'])} model(s)" if info["reachable"] else f"[yellow]![/] {info['error']}")
+
+
+@server_app.command("models")
+def server_models_cmd():
+    """List the models your server has; read with one of them: hibr run scan.png -m server:<model>."""
+    from .engines.cloud import server_models
+
+    info = server_models()
+    if not info["reachable"]:
+        _fail(f"{info['error']}. Start the server, or set its address: hibr server url <address>")
+    for m in info["models"]:
+        console.print(f"server:{m}", markup=False)
+    if not info["models"]:
+        err.print("[dim]The server has no models yet (Ollama: ollama pull qwen3-vl:8b).[/]")
 
 
 @key_app.command("list")

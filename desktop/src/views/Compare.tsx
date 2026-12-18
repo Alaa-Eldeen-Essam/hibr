@@ -9,7 +9,7 @@ import type { Ctx } from "../App";
 import type { DocState } from "./Read";
 
 export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d: DocState) => void }) {
-  const options = engineOptions(ctx.engines, ctx.models).filter((o) => o.value !== "auto");
+  const options = engineOptions(ctx.engines, ctx.models, ctx.modelServer).filter((o) => o.value !== "auto");
   const [picked, setPicked] = useState<string[]>(() => ["surya", "nuqta", "tesseract", "paddle"].filter((n) => options.some((o) => o.value === n)));
   const [langs, setLangs] = useState<string[]>(["ar", "en"]);
   const [rows, setRows] = useState<CompareRow[] | null>(null);

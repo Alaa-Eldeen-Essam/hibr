@@ -210,7 +210,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
             <input type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) open(f); }} />
           </label>
         )}
-        <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} />
+        <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
         <LangPicker value={langs} onChange={setLangs} />
         <label className="toggle" title="Re-read lines with numbers from enhanced crops (slower, fixes digits)">
           <input type="checkbox" checked={refine} onChange={(e) => setRefine(e.target.checked)} /> Refine numbers
@@ -258,7 +258,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
               {area && (
                 <div className="area-bar">
                   <span>Re-read with</span>
-                  <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} />
+                  <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
                   <button className="btn primary" disabled={area.busy} onClick={readArea}>{area.busy ? <span className="spin" /> : <IconPlay />} Read</button>
                   {area.lines && <button className="btn" onClick={replaceArea} disabled={!area.text?.trim()}>Replace</button>}
                   <button className="btn ghost" onClick={() => setArea(null)}>Cancel</button>

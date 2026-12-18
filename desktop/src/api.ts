@@ -5,6 +5,7 @@ export interface Line { text: string; bbox: BBox | null; confidence: number | nu
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean }
+export interface ModelServer { url: string; source: string; reachable: boolean; models: string[]; error: string | null; key_set: boolean }
 export interface KeyStatus { provider: string; name: string; set: boolean; masked: string | null; source: string | null; get_key_url: string }
 export interface ModelInfo { name: string; engine: string; size: number; licence: string }
 export interface CatalogItem { name: string; description: string; size: string }
@@ -58,6 +59,9 @@ export const api = {
   keys: () => call<KeyStatus[]>("/api/keys"),
   setKey: (provider: string, key: string) => call<{ masked: string }>(`/api/keys/${provider}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) }),
+  modelServer: () => call<ModelServer>("/api/server"),
+  setModelServer: (url: string | null) => call<ModelServer>("/api/server", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }),
   removeKey: (provider: string) => call<{ removed: boolean }>(`/api/keys/${provider}`, { method: "DELETE" }),
   plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
   remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),

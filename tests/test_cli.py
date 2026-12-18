@@ -105,3 +105,34 @@ def test_batch_mirrors_folders_skips_done_and_survives_bad_files(tmp_path, monke
     assert (src / "hibr-out" / "a.json").exists() and "2 read" in res.output
     res = runner.invoke(app, ["batch", str(src), "-r", "-f", "json"])
     assert "0 read, 2 already done" in res.output
+
+
+def test_server_url_and_models_commands(tmp_path, monkeypatch):
+    import http.server
+    import json
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            data = json.dumps({"data": [{"id": "qwen3-vl:8b"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HIBR_HOME", str(tmp_path))
+    monkeypatch.delenv("HIBR_SERVER_URL", raising=False)
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/v1"
+        out = runner.invoke(app, ["server", "url", url]).output
+        assert url in out and "1 model" in out
+        assert "server:qwen3-vl:8b" in runner.invoke(app, ["server", "models"]).output
+        assert "11434" in runner.invoke(app, ["server", "url", "default"]).output
+        assert runner.invoke(app, ["server", "url", "nonsense"]).exit_code == 1
+    finally:
+        srv.shutdown()

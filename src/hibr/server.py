@@ -200,6 +200,32 @@ def delete_model(name: str):
     return {"status": "removed", "name": pkg.name}
 
 
+# ---------------------------------------------------------------- your own model server (engine "server")
+
+
+class ServerUrl(BaseModel):
+    url: Optional[str] = None  # empty or null: back to the default (Ollama)
+
+
+@app.get("/api/server")
+def get_model_server():
+    """The OpenAI-compatible model server the `server` engine uses, whether it answers, and its models."""
+    from .engines.cloud import server_models
+
+    return server_models()
+
+
+@app.put("/api/server")
+def set_model_server(req: ServerUrl):
+    from .engines.cloud import server_models
+
+    url = (req.url or "").strip().rstrip("/")
+    if url and not url.startswith(("http://", "https://")):
+        raise HTTPException(422, "The address must start with http:// or https://, e.g. http://localhost:11434/v1")
+    config.set_setting("server_url", url or None)
+    return server_models()
+
+
 # ---------------------------------------------------------------- cloud keys
 
 

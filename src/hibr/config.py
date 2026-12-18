@@ -7,6 +7,7 @@ HIBR_HOME (env) overrides the default ~/.hibr. Layout:
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -69,3 +70,43 @@ def has_gpu() -> bool:
             except Exception:
                 _gpu = False
     return _gpu
+
+
+# ---------------------------------------------------------------- settings shared by the CLI, API and app
+
+DEFAULT_SERVER_URL = "http://localhost:11434/v1"  # Ollama's OpenAI-compatible API
+
+
+def _settings_file() -> Path:
+    return home() / "settings.json"
+
+
+def get_setting(name: str, default=None):
+    try:
+        return json.loads(_settings_file().read_text(encoding="utf-8")).get(name, default)
+    except (FileNotFoundError, ValueError):
+        return default
+
+
+def set_setting(name: str, value) -> None:
+    try:
+        data = json.loads(_settings_file().read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        data = {}
+    if value is None:
+        data.pop(name, None)
+    else:
+        data[name] = value
+    _settings_file().parent.mkdir(parents=True, exist_ok=True)
+    _settings_file().write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def server_url() -> tuple[str, str]:
+    """(URL of the user's OpenAI-compatible model server, where it came from): HIBR_SERVER_URL, then the saved
+    setting (hibr server url / the app's Settings), then Ollama's default address."""
+    if os.environ.get("HIBR_SERVER_URL"):
+        return os.environ["HIBR_SERVER_URL"].rstrip("/"), "environment variable HIBR_SERVER_URL"
+    saved = get_setting("server_url")
+    if saved:
+        return str(saved).rstrip("/"), str(_settings_file())
+    return DEFAULT_SERVER_URL, "default (Ollama)"

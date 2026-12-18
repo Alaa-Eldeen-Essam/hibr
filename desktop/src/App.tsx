@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, native, setPort, type EngineInfo, type ModelInfo } from "./api";
+import { api, native, setPort, type EngineInfo, type ModelInfo, type ModelServer } from "./api";
 import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun } from "./components/icons";
 import { Batch } from "./views/Batch";
 import { Compare } from "./views/Compare";
@@ -13,6 +13,8 @@ type View = "read" | "compare" | "batch" | "models" | "settings";
 export interface Ctx {
   engines: EngineInfo[];
   models: ModelInfo[];
+  /** The user's own OpenAI-compatible server (engine "server"), if it answers. */
+  modelServer: ModelServer | null;
   settings: Settings;
   server: "ok" | "wait" | "err";
   serverError: string | null;
@@ -36,6 +38,7 @@ export default function App() {
   const [home, setHome] = useState<string | null>(null);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
+  const [modelServer, setModelServer] = useState<ModelServer | null>(null);
   const [pulling, setPulling] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [readDoc, setReadDoc] = useState<DocState>({ file: null, preview: null, result: null });
@@ -50,6 +53,7 @@ export default function App() {
   const refresh = useCallback(() => {
     api.engines().then(setEngines).catch(() => {});
     api.models().then(setModels).catch(() => {});
+    api.modelServer().then(setModelServer).catch(() => setModelServer(null));
   }, []);
 
   // Start the engine (hibr serve) through the native shell, then wait until the API answers.
@@ -84,7 +88,7 @@ export default function App() {
   useEffect(() => { boot(settings); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx: Ctx = {
-    engines, models, settings, server, serverError, version, home, refresh, toast,
+    engines, models, modelServer, settings, server, serverError, version, home, refresh, toast,
     pull: (name) => setPulling(name),
     saveSettings: (s) => { localStorage.setItem("hibr.settings", JSON.stringify(s)); setSettings(s); boot(s); },
   };

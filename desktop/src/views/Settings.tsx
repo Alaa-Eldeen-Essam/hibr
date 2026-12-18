@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, inTauri, native, type KeyStatus } from "../api";
+import { api, ApiError, inTauri, native, type KeyStatus, type ModelServer } from "../api";
 import type { Ctx, Settings as S } from "../App";
 
 export function Settings({ ctx }: { ctx: Ctx }) {
@@ -8,7 +8,23 @@ export function Settings({ ctx }: { ctx: Ctx }) {
   const [keys, setKeys] = useState<KeyStatus[]>([]);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const loadKeys = () => api.keys().then(setKeys).catch(() => {});
-  useEffect(() => { if (ctx.server === "ok") loadKeys(); }, [ctx.server]);
+  const [srv, setSrv] = useState<ModelServer | null>(null);
+  const [srvUrl, setSrvUrl] = useState("");
+  const [srvBusy, setSrvBusy] = useState(false);
+  const loadServer = async () => {
+    setSrvBusy(true);
+    try { const s = await api.modelServer(); setSrv(s); setSrvUrl(s.url); } catch { setSrv(null); } finally { setSrvBusy(false); }
+  };
+  useEffect(() => { if (ctx.server === "ok") { loadKeys(); loadServer(); } }, [ctx.server]);
+  async function saveServer(url: string | null) {
+    setSrvBusy(true);
+    try {
+      const s = await api.setModelServer(url);
+      setSrv(s); setSrvUrl(s.url); ctx.refresh();
+      ctx.toast(s.reachable ? `Connected: ${s.models.length} model(s)` : "Saved, but the server does not answer");
+    } catch (e) { ctx.toast((e as ApiError).message); } finally { setSrvBusy(false); }
+  }
+  const serverKey = keys.find((k) => k.provider === "server");
 
   async function saveKey(provider: string) {
     try {
@@ -56,6 +72,45 @@ export function Settings({ ctx }: { ctx: Ctx }) {
               <button className="btn primary" disabled={!changed} onClick={() => ctx.saveSettings(draft)}>Save and restart engine</button>
               {inTauri() && <button className="btn" onClick={async () => { await native("stop_server"); ctx.saveSettings(draft); }}>Restart engine</button>}
             </div>
+          </div>
+
+          <div className="panel">
+            <h2>Your own model server (optional)</h2>
+            <span className="hint">
+              Read pages with a vision model you run yourself in Ollama, LM Studio, vLLM or llama.cpp: anything with an
+              OpenAI-compatible API. Its models appear in the engine menus as <code>server:&lt;model&gt;</code>. Pages go
+              to this address and nowhere else.
+            </span>
+            <div className="field">
+              <label>Server address</label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <input className="input" style={{ flex: 1, minWidth: 260 }} value={srvUrl} placeholder="http://localhost:11434/v1"
+                       onChange={(e) => setSrvUrl(e.target.value)} />
+                <button className="btn primary" disabled={srvBusy || !srvUrl.trim() || srvUrl.trim() === srv?.url} onClick={() => saveServer(srvUrl.trim())}>Save</button>
+                <button className="btn" disabled={srvBusy} onClick={loadServer}>{srvBusy ? <span className="spin" /> : null} Test</button>
+                {srv?.source && !srv.source.startsWith("default") && !srv.source.startsWith("environment") &&
+                  <button className="btn ghost" onClick={() => saveServer(null)}>Use default</button>}
+              </div>
+              <span className="hint">Ollama <code>http://localhost:11434/v1</code> · LM Studio <code>http://localhost:1234/v1</code> · vLLM <code>http://localhost:8000/v1</code>
+                {srv?.source.startsWith("environment") && <> · set by HIBR_SERVER_URL</>}</span>
+            </div>
+            {srv && (srv.reachable
+              ? <div className="banner info"><div className="grow">Connected · {srv.models.length} model(s){srv.models.length > 0 && <>: <code>{srv.models.slice(0, 8).join(", ")}{srv.models.length > 8 ? " …" : ""}</code></>}
+                  {srv.models.length === 0 && <> · add a vision model first, e.g. <code>ollama pull qwen3-vl:8b</code></>}</div></div>
+              : <div className="banner err"><div className="grow">{srv.error}</div></div>)}
+            {serverKey && (
+              <div className="field">
+                <label>Server API key (only if your server asks for one)</label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <input className="input" type="password" style={{ flex: 1, minWidth: 220 }}
+                         placeholder={serverKey.set ? `${serverKey.masked} (saved)` : "not needed for Ollama or LM Studio"}
+                         value={typed.server ?? ""} onChange={(e) => setTyped({ ...typed, server: e.target.value })} />
+                  <button className="btn" disabled={!typed.server?.trim()} onClick={async () => { await saveKey("server"); loadServer(); }}>Save</button>
+                  {serverKey.set && !serverKey.source?.startsWith("environment") &&
+                    <button className="btn ghost danger" onClick={async () => { await api.removeKey("server"); loadKeys(); loadServer(); }}>Remove</button>}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="panel">

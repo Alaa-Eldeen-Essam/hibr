@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.3 (18 Dec 2026)
+
+- `auto` reads Chinese (alone or with Latin-script languages) with `rapidocr` first: in the new benchmark it matches
+  `paddle` on Chinese forms (character F1 0.990) at about 2 s a page instead of 49 s. Japanese and Korean still
+  start with `paddle`.
+- Your own model server in the app: Settings has a panel for its address (Ollama, LM Studio, vLLM, llama.cpp) with a
+  connection test, and its models appear in every engine menu as `server:<model>`. The address is saved in
+  HIBR_HOME and shared with the CLI (`hibr server url`, `hibr server models`) and the API (`GET`/`PUT /api/server`);
+  `HIBR_SERVER_URL` still overrides it.
+- Replies wrapped in Markdown bold (`**text**`) are read without the markers.
+- Releases get a `SHA256SUMS.txt` and GitHub build attestations for every installer
+  (`gh attestation verify <file> -R Alaa-Eldeen-Essam/hibr`).
+- Code signing policy (`docs/code-signing.md`) for free Windows signing through the SignPath Foundation; the release
+  workflow signs the Windows installers once the project is approved and its settings are added.
+- Wider benchmark: Arabic and English handwriting (KHATT, IAM), Hindi, Russian printed and handwritten, and Chinese
+  and Japanese forms (XFUND), with `gemini` on 30 samples per set. New `scripts/bench_fetch.py` downloads the samples;
+  the benchmark now reports failed items instead of stopping.
+
 ## 0.2.2 (18 Dec 2026)
 
 - Searchable PDF: Arabic and mixed Arabic-English text now copies and searches in the right order in Chrome, Edge
