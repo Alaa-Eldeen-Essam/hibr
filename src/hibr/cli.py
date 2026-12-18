@@ -233,6 +233,34 @@ def languages(engine: str = typer.Argument(..., help="e.g. paddle, easyocr, tess
     console.print(f"\n{len(codes)} languages." + (f" Download one with e.g. [cyan]hibr pull {pack}[/]" if pack else ""))
 
 
+@app.command("prompt")
+def prompt_cmd(engine: str = typer.Argument(..., help="e.g. lighton-ocr, nuqta, gemini, hf:<org>/<repo>"),
+               text: Optional[str] = typer.Argument(None, help="Your own prompt; leave out to show the current one"),
+               reset: bool = typer.Option(False, "--reset", help="Go back to the default prompt")):
+    """Show or change the prompt a vision-language model reads with (saved for the CLI, the API and the app)."""
+    from . import prompts
+    from .engines import ENGINES
+
+    base, _, variant = engine.partition(":")
+    cls = ENGINES.get(base.lower())
+    if cls is None:
+        _fail(f"Unknown engine '{engine}'. See: hibr engines")
+    if not isinstance(cls.prompt, str):
+        _fail(f"{base} does not read with a prompt (classic OCR engines have none)")
+    name = prompts.key(base.lower(), variant or None)
+    if reset or text is not None:
+        prompts.save(name, None if reset else text)
+        console.print(f"[green]✓[/] {name}: " + ("back to the default prompt" if reset else "prompt saved"))
+    saved = prompts.saved(name)
+    console.print(f"[bold]{name}[/] reads with {'your' if saved else 'the default'} prompt:", highlight=False)
+    sys.stdout.write((saved or cls.prompt or "(none: the model reads the image alone)") + "\n")
+    if saved:
+        console.print("[dim]Back to the default: hibr prompt " + name + " --reset[/]")
+    if cls.cloud:
+        console.print("[dim]Hibr's default asks for JSON lines with boxes; an answer in another format is read as "
+                      "plain lines without boxes.[/]")
+
+
 def _parse_pages(pages: Optional[str]):
     if not pages:
         return None
@@ -253,7 +281,9 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         refine_numbers: bool = typer.Option(False, "--refine-numbers", help="Re-read lines with numbers (slower)"),
         layout: bool = typer.Option(False, "--layout", help="Label lines and fix reading order (needs paddle-layout)"),
         device: str = typer.Option("auto", "--device", help="auto | cpu | cuda"),
-        raw: bool = typer.Option(False, "--raw", help="With -f json: keep each provider's own response")):
+        raw: bool = typer.Option(False, "--raw", help="With -f json: keep each provider's own response"),
+        prompt: Optional[str] = typer.Option(None, "--prompt", help="For models that read with a prompt: use this "
+                                             "one for this run (see: hibr prompt <engine>)")):
     """OCR an image or PDF."""
     from .errors import HibrError
     from .ocr import OCR
@@ -261,7 +291,8 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
     if fmt == "pdf" and not out:
         _fail("--format pdf needs --out file.pdf")
     try:
-        ocr = _ocr(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device, keep_raw=raw)
+        ocr = _ocr(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device, keep_raw=raw,
+                   prompt=prompt)
         if ocr.auto_reason:
             err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
         with err.status(f"Reading with {ocr.name} ..."):
@@ -292,8 +323,9 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
     if out:
         out.write_text(text, encoding="utf-8")
         err.print(f"[green]✓[/] {out}")
-    else:
-        console.print(text, markup=False)
+    else:  # unchanged bytes: Rich would wrap long lines and break JSON piped to a file or another program
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
+        sys.stdout.flush()
     err.print(f"[dim]{ocr.name} · {len(result.pages)} page(s) · {result.seconds:.1f}s[/]")
 
 

@@ -10,7 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-USER_AGENT = "hibr/0.1 (+https://github.com/Alaa-Eldeen-Essam/hibr)"
+try:
+    from importlib.metadata import version as _version
+
+    _VERSION = _version("hibr")
+except Exception:  # running from a source tree without an install
+    _VERSION = "dev"
+USER_AGENT = f"hibr/{_VERSION} (+https://github.com/Alaa-Eldeen-Essam/hibr)"
 CHUNK = 1 << 20
 
 
@@ -36,7 +42,11 @@ class FileSpec:
 
 
 def http_json(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith("https://api.github.com/"):  # optional: lifts GitHub's 60 requests/hour limit
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 

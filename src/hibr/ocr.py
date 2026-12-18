@@ -25,18 +25,24 @@ class OCR:
     layout:      label lines and fix the reading order with the layout model (`hibr pull paddle-layout`).
     device:      "auto", "cpu" or "cuda".
     keep_raw:    keep each provider's own response in page.raw (cloud and server engines).
+    prompt:      for engines that read with a prompt (vision-language models): use this one instead of the
+                 saved prompt (hibr.prompts) or the engine's default.
     """
 
     def __init__(self, engine: str = "auto", langs="en", *, fix_digits: bool = True,
-                 refine_numbers: bool = False, layout: bool = False, device: str = "auto", keep_raw: bool = False):
+                 refine_numbers: bool = False, layout: bool = False, device: str = "auto", keep_raw: bool = False,
+                 prompt: str | None = None):
         self.langs = languages.normalize(langs)
         self.fix_digits = fix_digits
         self.refine_numbers = refine_numbers
         self.layout = layout
         self.keep_raw = keep_raw
+        self._prompt = prompt
         #: Why "auto" chose this engine (None when the engine was named).
         self.auto_reason: str | None = None
-        self.engine: Engine = self._pick(engine.lower(), device)
+        base, sep, variant = engine.strip().partition(":")  # hf:<org>/<repo> keeps its case (Hugging Face ids do)
+        self.engine: Engine = self._pick(base.lower() + sep + (variant if base.lower() == "hf" else variant.lower()),
+                                          device)
 
     def _pick(self, name: str, device: str) -> Engine:
         if name != "auto":
@@ -68,8 +74,20 @@ class OCR:
     def read(self, source: Source, pages: Iterable[int] | None = None) -> Result:
         return self.read_images(load_pages(source, pages))
 
+    def _use_prompt(self) -> None:
+        """The prompt for this read: the one given to OCR(), else the user's saved one, else the default. Read
+        every time, so a prompt edited in the app or CLI applies to engines that are already loaded."""
+        default = type(self.engine).prompt
+        if not isinstance(default, str):
+            return
+        from . import prompts
+
+        self.engine.prompt = self._prompt or prompts.saved(prompts.key(self.engine.name, self.engine.variant)) \
+            or default
+
     def read_images(self, images: list) -> Result:
         """OCR already-loaded page images (PIL). `read()` is load_pages() + this."""
+        self._use_prompt()
         result = Result(engine=self.engine.name, languages=self.langs)
         for i, image in enumerate(images):
             t = time.perf_counter()
@@ -139,5 +157,5 @@ def list_engines() -> list[dict]:
         ready = c.available() and (not c.cloud or bool(keys.get(c.provider)[0]))
         out.append({"name": n, "installed": ready, "description": c.description, "licence": c.licence,
                     "languages": ENGINE_LANGUAGES.get(n) or (sorted(c.languages) if c.languages else "many"), "layout": c.layout_aware,
-                    "cloud": c.cloud})
+                    "cloud": c.cloud, "prompt": c.prompt if isinstance(c.prompt, str) else None})
     return out

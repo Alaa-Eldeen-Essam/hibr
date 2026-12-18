@@ -1,10 +1,11 @@
 from .base import Engine
 from .classic import DocTR, EasyOCR, Paddle, RapidOCR, Tesseract
-from .cloud import Claude, Gemini, MistralOCR, OpenAI, OpenRouter, Server
-from .vlm import Nuqta, PaddleVL, Surya
+from .cloud import Claude, Gemini, GoogleVision, Groq, MistralOCR, OCRSpace, OpenAI, OpenRouter, Server
+from .vlm import GGUF_OCR, HFModel, Nuqta, PaddleVL, Surya
 
 ENGINES: dict[str, type[Engine]] = {e.name: e for e in (Tesseract, Paddle, EasyOCR, RapidOCR, DocTR, Surya, Nuqta, PaddleVL,
-                                                     Gemini, MistralOCR, Claude, OpenAI, OpenRouter, Server)}
+                                                     *GGUF_OCR, HFModel, Gemini, MistralOCR, Claude, OpenAI, OpenRouter, Groq, GoogleVision,
+                                                     OCRSpace, Server)}
 
 # "auto" never uses a cloud engine: a page only leaves the computer when the user picks one by name.
 # It tries these in order and uses the first that is installed, has its model pulled and reads every language.

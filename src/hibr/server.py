@@ -117,6 +117,37 @@ def recommend_download(langs: str = "en"):
     return rec
 
 
+class PromptBody(BaseModel):
+    prompt: Optional[str] = None  # null or "" goes back to the default
+
+
+@app.get("/api/prompts")
+def get_prompt(engine: str):
+    """The prompt an engine reads with: {engine, default, saved (or null), prompt (the one in use)}.
+    engine: a name from /api/engines, or hf:<org>/<repo>."""
+    from . import prompts
+    from .engines import ENGINES
+
+    base, _, variant = engine.partition(":")
+    cls = ENGINES.get(base.lower())
+    if cls is None or not isinstance(cls.prompt, str):
+        raise HTTPException(404, f"{engine} does not read with a prompt")
+    name = prompts.key(base.lower(), variant or None)
+    saved = prompts.saved(name)
+    return {"engine": name, "default": cls.prompt, "saved": saved, "prompt": saved or cls.prompt}
+
+
+@app.put("/api/prompts")
+def put_prompt(engine: str, body: PromptBody):
+    """Save your own prompt for an engine (JSON body, so browsers must ask first: see the CORS note above)."""
+    from . import prompts
+
+    get_prompt(engine)  # 404 for engines without a prompt
+    base, _, variant = engine.partition(":")
+    prompts.save(prompts.key(base.lower(), variant or None), body.prompt)
+    return get_prompt(engine)
+
+
 @app.get("/api/catalog")
 def catalog():
     from .registry.catalog import CATALOG, resolve
@@ -306,10 +337,13 @@ async def ocr(file: UploadFile = File(...),
               layout: bool = Form(False),
               device: str = Form("auto"),
               raw: bool = Form(False),
-              region: Optional[str] = Form(None)):
+              region: Optional[str] = Form(None),
+              prompt: Optional[str] = Form(None)):
     """OCR an image or PDF. format: json (text + markdown + lines with boxes) | text | md | pdf (searchable).
     raw: also return each provider's own response in pages[].raw (cloud and server engines).
-    region: "x1,y1,x2,y2" in page pixels (as in the boxes) to re-read one area of one page (pages=N)."""
+    region: "x1,y1,x2,y2" in page pixels (as in the boxes) to re-read one area of one page (pages=N).
+    prompt: for engines that read with a prompt, use this one for this request (else the saved one, else the
+    default; see /api/prompts)."""
     data = await _upload_bytes(file)
     try:
         images = load_pages(data, _pages(pages))
@@ -317,6 +351,7 @@ async def ocr(file: UploadFile = File(...),
         with lock:
             reader.refine_numbers, reader.fix_digits, reader.layout = refine_numbers, fix_digits, layout
             reader.keep_raw = raw
+            reader._prompt = prompt or None
             if region:
                 box = [float(v) for v in region.split(",")]
                 if len(box) != 4 or len(images) != 1:

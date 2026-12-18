@@ -13,7 +13,11 @@ from .support import CARD_INFO, ENGINE_LANGUAGES
 
 def models_for(engine: str, langs: list[str]) -> list[str]:
     """The catalog names an engine needs for these languages, in download order."""
+    from .registry.catalog import GGUF
+
     others = [l for l in langs if l != "en"]
+    if engine in GGUF and engine not in ("surya", "nuqta"):  # the document OCR models run on llama.cpp
+        return ["llama.cpp", engine]
     return {
         "nuqta": ["llama.cpp", "nuqta"],
         "surya": ["llama.cpp", "surya"],

@@ -125,7 +125,7 @@ class MistralOCR(CloudEngine):
         """Vision chat model (Mistral Medium, Small, Ministral): same prompt and JSON lines as Gemini."""
         body = {"model": self.variant, "temperature": 0, "response_format": {"type": "json_object"},
                 "messages": [{"role": "user", "content": [
-                    {"type": "text", "text": GEMINI_PROMPT + ' Wrap the array in a JSON object: {"lines": [...]}.'},
+                    {"type": "text", "text": self.prompt},
                     {"type": "image_url", "image_url": f"data:image/png;base64,{_png_b64(image)}"}]}]}
         out = post_json("https://api.mistral.ai/v1/chat/completions", body,
                         {"Authorization": f"Bearer {self.key}"}, "mistral")
@@ -183,11 +183,12 @@ class Gemini(CloudEngine):
     description = "Google Gemini (cloud, your API key): lines with boxes and labels; sends the page to Google"
     licence = "Gemini API terms"
     default_variant = "gemini-3.1-flash-lite"  # 5 s a page; gemini-4-hydrogen thinks for minutes
+    prompt = None  # set below, after GEMINI_PROMPT
 
     def read_image(self, image):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.variant}:generateContent"
         body = {"contents": [{"role": "user", "parts": [
-                    {"text": GEMINI_PROMPT},
+                    {"text": self.prompt},
                     {"inlineData": {"mimeType": "image/png", "data": _png_b64(image)}}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
         out = post_json(url, body, {"x-goog-api-key": self.key}, "gemini")
@@ -229,7 +230,7 @@ class OpenAICompatible(CloudEngine):
 
     def read_image(self, image):
         body = {"model": self.variant, "messages": [{"role": "user", "content": [
-            {"type": "text", "text": JSON_OBJECT_PROMPT},
+            {"type": "text", "text": self.prompt},
             {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_png_b64(image)}"}}]}]}
         out = post_json(self.url(), body, self.headers(), self.name)
         self.last_raw = out
@@ -282,7 +283,7 @@ class Server(OpenAICompatible):
 CLAUDE_PROMPT = (
     "Transcribe every line of text in this document image exactly as written, in reading order "
     "(right to left for Arabic, Persian, Hebrew and Urdu). Do not translate or correct anything. "
-    "The image is {w} x {h} pixels. Return only a JSON object {{\"lines\": [...]}}; one item per line with: "
+    "The image is {w} x {h} pixels. Return only a JSON object {\"lines\": [...]}; one item per line with: "
     "\"text\" (the line), \"bbox\" ([x1, y1, x2, y2] in pixels of this image, origin top left) and \"label\" "
     "(one of Title, SectionHeader, Text, Table, PageHeader, PageFooter, Caption). "
     "For a table, return one item whose text is the whole table in Markdown (| a | b |) and label Table."
@@ -370,7 +371,7 @@ class Claude(CloudEngine):
             media, data = "image/jpeg", base64.b64encode(buf.getvalue()).decode()
         request = dict(model=self.variant, max_tokens=16000, messages=[{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}},
-            {"type": "text", "text": CLAUDE_PROMPT.format(w=w, h=h)}]}])
+            {"type": "text", "text": self.prompt.replace("{w}", str(w)).replace("{h}", str(h))}]}])
         if self.variant in CLAUDE_FALLBACK_MODELS:  # on a safety decline, the API retries on a fallback model
             request.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
         try:
@@ -413,3 +414,149 @@ def server_models(timeout: float = 4.0) -> dict:
     except ValueError:
         why = "the server's answer is not an OpenAI-compatible model list"
     return {"url": url, "source": source, "reachable": False, "models": [], "error": why, "key_set": bool(key)}
+
+
+class Groq(OpenAICompatible):
+    name = "groq"
+    provider = "groq"
+    description = "Groq (cloud, your API key): fast vision models, groq:<model>; sends the page to Groq"
+    licence = "Groq API terms"
+    default_variant = "qwen/qwen3.8-27b"
+    base_url = "https://api.groq.com/openai/v1"
+
+
+# ---------------------------------------------------------------- Google Cloud Vision
+
+
+def _poly_box(poly: dict) -> tuple[int, int, int, int] | None:
+    pts = poly.get("vertices") or []
+    if not pts:
+        return None
+    xs, ys = [p.get("x", 0) for p in pts], [p.get("y", 0) for p in pts]  # Google omits zero coordinates
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def google_vision_lines(response: dict) -> list[Line]:
+    """fullTextAnnotation -> lines: words joined by their detected breaks, one Line per LINE_BREAK/EOL."""
+    lines: list[Line] = []
+    for page in (response.get("fullTextAnnotation") or {}).get("pages", []):
+        for block in page.get("blocks", []):
+            for para in block.get("paragraphs", []):
+                text, boxes, confs = "", [], []
+                for word in para.get("words", []):
+                    row = text.count("\n")  # the line this word starts on
+                    for sym in word.get("symbols", []):
+                        text += sym.get("text", "")
+                        brk = ((sym.get("property") or {}).get("detectedBreak") or {}).get("type")
+                        if brk in ("SPACE", "SURE_SPACE"):
+                            text += " "
+                        elif brk in ("EOL_SURE_SPACE", "LINE_BREAK", "HYPHEN"):
+                            text += "-" if brk == "HYPHEN" else ""
+                            text += "\n"
+                    box = _poly_box(word.get("boundingBox") or {})
+                    if box:
+                        boxes.append((box, row))
+                    confs.append(word.get("confidence", 1.0))
+                for i, part in enumerate(text.split("\n")):
+                    part = part.strip()
+                    if not part:
+                        continue
+                    mine = [b for b, row in boxes if row == i] or [b for b, _ in boxes]
+                    bbox = (min(b[0] for b in mine), min(b[1] for b in mine), max(b[2] for b in mine),
+                            max(b[3] for b in mine)) if mine else None
+                    lines.append(Line(part, bbox, sum(confs) / len(confs) if confs else None))
+    return lines
+
+
+class GoogleVision(CloudEngine):
+    name = "google-vision"
+    provider = "google-vision"
+    description = "Google Cloud Vision (cloud, your API key): document OCR with word boxes, 200+ languages"
+    licence = "Google Cloud terms"
+
+    def read_image(self, image):
+        body = {"requests": [{"image": {"content": _png_b64(image, 4000)},
+                              "features": [{"type": "DOCUMENT_TEXT_DETECTION"}]}]}
+        out = post_json("https://vision.googleapis.com/v1/images:annotate", body, {"x-goog-api-key": self.key},
+                        self.provider)
+        self.last_raw = out
+        response = (out.get("responses") or [{}])[0]
+        if response.get("error"):
+            raise HibrError(f"google-vision: {response['error'].get('message', response['error'])}")
+        return google_vision_lines(response)
+
+
+# ---------------------------------------------------------------- OCR.space
+
+
+class OCRSpace(CloudEngine):
+    name = "ocr-space"
+    provider = "ocr-space"
+    description = ("OCR.space (cloud, free API key): word boxes, many languages; free tier 1 MB per image, "
+                   "500 requests a day")
+    licence = "OCR.space terms"
+
+    def read_image(self, image):
+        import urllib.parse
+
+        img = image.convert("RGB")
+        quality, side = 85, 2400
+        while True:  # stay under the free tier's 1 MB limit
+            small = img.copy()
+            small.thumbnail((side, side))
+            buf = io.BytesIO()
+            small.save(buf, format="JPEG", quality=quality)
+            if buf.tell() < 990_000 or side < 800:
+                break
+            side, quality = int(side * 0.8), max(60, quality - 5)
+        scale = img.width / small.width
+        # Engine 2 detects the language itself ("auto"); its docs mark per-language codes as deprecated.
+        form = {"base64Image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(),
+                "language": "auto", "isOverlayRequired": "true", "OCREngine": "2"}
+        req = urllib.request.Request("https://api.ocr.space/parse/image", urllib.parse.urlencode(form).encode(),
+                                     {"apikey": self.key, "Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+                out = json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise HibrError(f"ocr-space rejected the API key ({e.code}). Check it with `hibr key set ocr-space`.") from e
+            raise HibrError(f"ocr-space error {e.code}: {e.read().decode('utf-8', 'replace')[:300]}") from e
+        except urllib.error.URLError as e:
+            raise HibrError(f"Could not reach ocr-space: {e.reason}") from e
+        self.last_raw = out
+        if out.get("IsErroredOnProcessing"):
+            msg = out.get("ErrorMessage")
+            raise HibrError(f"ocr-space: {' '.join(msg) if isinstance(msg, list) else msg}")
+        return ocrspace_lines(out, scale)
+
+
+def ocrspace_lines(out: dict, scale: float = 1.0) -> list[Line]:
+    lines = []
+    for result in out.get("ParsedResults") or []:
+        overlay = (result.get("TextOverlay") or {}).get("Lines") or []
+        if not overlay:
+            lines += [Line(t.strip()) for t in (result.get("ParsedText") or "").splitlines() if t.strip()]
+            continue
+        for ln in overlay:
+            words = ln.get("Words") or []
+            text = " ".join(w.get("WordText", "") for w in words).strip() or ln.get("LineText", "").strip()
+            if not text:
+                continue
+            bbox = None
+            if words:
+                x0 = min(w["Left"] for w in words)
+                y0 = min(w["Top"] for w in words)
+                x1 = max(w["Left"] + w["Width"] for w in words)
+                y1 = max(w["Top"] + w["Height"] for w in words)
+                bbox = tuple(int(round(v * scale)) for v in (x0, y0, x1, y1))
+            lines.append(Line(text, bbox))
+    return lines
+
+
+# Default prompts of the cloud chat engines (editable, see hibr.prompts). They ask for JSON lines with boxes; an
+# answer in another format is still read, as plain lines without boxes.
+Gemini.prompt = GEMINI_PROMPT
+MistralOCR.prompt = JSON_OBJECT_PROMPT  # used by the chat variants (mistral:<chat-model>); the OCR model has none
+OpenAICompatible.prompt = JSON_OBJECT_PROMPT
+Claude.prompt = CLAUDE_PROMPT

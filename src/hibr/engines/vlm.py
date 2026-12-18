@@ -1,4 +1,4 @@
-"""Vision-language OCR models served by llama.cpp (GGUF). Slower, but the most accurate on Arabic."""
+"""Vision-language OCR models served by llama.cpp (GGUF): slower than classic OCR, often more accurate."""
 from __future__ import annotations
 
 import html
@@ -148,3 +148,110 @@ class PaddleVL(Engine):
                 lines.append(Line(text, tuple(float(v) for v in bbox) if bbox is not None else None, None,
                                   LABELS.get(label, label)))
         return lines
+
+
+class GGUFOCR(Engine):
+    """A document OCR model from the catalog, run by llama.cpp. Each subclass is one model: its catalog name, the
+    prompt its makers publish, and the shape of its answer (text, Markdown, or a JSON list of layout elements)."""
+    modules = ()
+    prompt: str = ""
+    output: str = "markdown"  # "markdown" (also plain text and HTML tables) or "layout-json"
+    text_first: bool = False  # the prompt before the image, as some models' llama.cpp examples send it
+    max_tokens = 8192
+
+    def check(self):
+        super().check()
+        self.package = _package(self)
+
+    def read_image(self, image):
+        raw = get_server(self.package).chat(image, self.prompt, self.max_tokens, self.text_first)
+        return parse_vlm_answer(raw, self.output)
+
+
+_LAYOUT_LABEL = {"title": "Title", "header": "PageHeader", "page-header": "PageHeader", "footer": "PageFooter",
+                 "page-footer": "PageFooter", "table": "Table", "formula": "Formula", "section-header": "SectionHeader"}
+
+
+def parse_vlm_answer(raw: str, output: str = "markdown") -> list[Line]:
+    """A model's answer -> lines. Markdown and HTML tables stay whole; layout JSON keeps each element's category."""
+    from .cloud import plain_lines
+
+    raw = re.sub(r"<\|[^|>]*\|>|<think>.*?</think>", "", raw, flags=re.S).strip()  # special tokens, thinking
+    if output == "layout-json":
+        import json
+
+        m = re.search(r"```(?:json)?\s*(.*?)(?:```|$)", raw, re.S)
+        text = (m.group(1) if m else raw).strip()
+        try:
+            items = json.loads(text)
+        except json.JSONDecodeError:  # cut off at the token limit: drop the last, unfinished element
+            cut = text.rfind("{")
+            try:
+                items = json.loads(text[:cut].rstrip().rstrip(",") + "]") if cut > 0 else []
+            except json.JSONDecodeError:
+                items = []
+        if isinstance(items, dict):
+            items = items.get("elements") or items.get("layout") or [items]
+        if items:
+            lines = []
+            for el in items:
+                if not isinstance(el, dict) or not str(el.get("text") or "").strip():
+                    continue
+                label = _LAYOUT_LABEL.get(str(el.get("category", "")).lower())
+                for line in plain_lines(str(el["text"])):
+                    lines.append(Line(line.text, label=line.label or label))
+            return lines
+    return plain_lines(raw)
+
+
+def _vlm(name: str, prompt: str, languages=None, output: str = "markdown", text_first: bool = False) -> type[GGUFOCR]:
+    from ..registry.catalog import GGUF_INFO
+
+    description, licence = GGUF_INFO[name]
+    return type(name.replace("-", "_").title().replace("_", ""), (GGUFOCR,), dict(
+        name=name, description=description, licence=licence, prompt=prompt, output=output, text_first=text_first,
+        languages=frozenset(languages) if languages else None))
+
+
+# Prompts as published on each model's card, or in the llama.cpp pull request that added the model where llama.cpp
+# expects its own short prompt (DeepSeek-OCR: ggml-org/llama.cpp#17400; dots.ocr: #17575; Qianfan-OCR: #20847).
+GLMOCR = _vlm("glm-ocr", "Text Recognition:", ["zh", "en", "fr", "es", "ru", "de", "ja", "ko"])
+LightOnOCR = _vlm("lighton-ocr", "", ["en", "fr", "de", "es", "it", "nl", "pt", "sv", "da", "zh", "ja"])
+MiniCPMOCR = _vlm("minicpm-ocr", "Text Recognition:", ["zh", "en"])
+TyphoonOCR = _vlm("typhoon-ocr", """- Extract layout information from the provided PDF image.
+- For each layout element, output its bbox, category, and the text content within the bbox.
+- Bbox format: [x1, y1, x2, y2].
+- Allowed layout categories: ['header', 'title', 'text', 'figure', 'table', 'formula', 'figure_caption', \
+'table_caption', 'formula_caption', 'figure_footnote', 'table_footnote', 'page_footnote', 'footer'].
+- Text extraction and formatting:
+  1) For 'figure', the text field must be an empty string.
+  2) For 'formula', format text as LaTeX.
+  3) For 'table', format text as HTML.
+  4) For all other categories (e.g., text, title), format text as Markdown.
+- The output text must be exactly the original text from the image, with no translation or rewriting.
+- Sort all layout elements in human reading order.
+- Final output must be a single JSON object.""", ["th", "en"], output="layout-json")
+DotsOCR = _vlm("dots-ocr", "OCR", text_first=True)
+DeepSeekOCR = _vlm("deepseek-ocr", "OCR markdown", text_first=True)
+QianfanOCR = _vlm("qianfan-ocr", "Parse this document to Markdown.")
+GGUF_OCR = (GLMOCR, LightOnOCR, MiniCPMOCR, TyphoonOCR, DotsOCR, DeepSeekOCR, QianfanOCR)
+
+
+class HFModel(GGUFOCR):
+    """Any GGUF vision model from Hugging Face, pulled with `hibr pull hf:<org>/<repo>`; read with -m hf:<org>/<repo>."""
+    name = "hf"
+    description = ("Any GGUF vision model on Hugging Face: hibr pull hf:<org>/<repo>, then -m hf:<org>/<repo>. "
+                   "Hibr has not checked these models; quality and licences vary")
+    licence = "the model's own licence"
+    prompt = ("Read all the text in this image, in reading order. Write tables as Markdown tables. "
+              "Output only the text.")
+
+    def check(self):
+        from ..errors import ModelNotInstalled
+        from ..registry.catalog import HFGGUFPackage
+
+        if not self.variant:
+            raise HibrError("Name the model: -m hf:<org>/<repo>, e.g. hf:ggml-org/GLM-OCR-GGUF")
+        self.package = HFGGUFPackage(self.variant)
+        if not self.package.installed():
+            raise ModelNotInstalled(self.package.name)

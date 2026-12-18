@@ -18,6 +18,10 @@ PROVIDERS = {
                "url": "https://platform.claude.com/settings/keys"},
     "openai": {"env": ("OPENAI_API_KEY",), "name": "OpenAI", "url": "https://platform.openai.com/api-keys"},
     "openrouter": {"env": ("OPENROUTER_API_KEY",), "name": "OpenRouter", "url": "https://openrouter.ai/settings/keys"},
+    "groq": {"env": ("GROQ_API_KEY",), "name": "Groq", "url": "https://console.groq.com/keys"},
+    "google-vision": {"env": ("GOOGLE_VISION_API_KEY",), "name": "Google Cloud Vision",
+                      "url": "https://console.cloud.google.com/apis/credentials (enable the Cloud Vision API)"},
+    "ocr-space": {"env": ("OCR_SPACE_API_KEY",), "name": "OCR.space", "url": "https://ocr.space/ocrapi/freekey"},
     "server": {"env": ("HIBR_SERVER_KEY",), "name": "your own OpenAI-compatible server",
                "url": "only needed if your server asks for one"},
 }

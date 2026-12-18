@@ -104,6 +104,8 @@ button, input, select { font: inherit; color: inherit; }
 .pop-wrap { position: relative; }
 .pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; width: 340px; max-height: 420px; overflow: auto; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); padding: 10px; }
 .pop input { width: 100%; margin-bottom: 8px; }
+.prompt-pop { width: 440px; }
+.prompt-pop textarea { width: 100%; height: auto; padding: 8px 10px; font: 13px/1.45 ui-monospace, "Cascadia Code", Consolas, monospace; resize: vertical; }
 .lang-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
 .lang-row:hover { background: var(--panel-2); }
 .lang-row .native { margin-inline-start: auto; color: var(--muted); font-family: var(--doc); }

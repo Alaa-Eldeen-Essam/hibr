@@ -6,6 +6,7 @@ import { LangPicker } from "../components/LangPicker";
 import { IconCopy, IconPlay, IconSave, IconUpload } from "../components/icons";
 import { LineText } from "../components/LineText";
 import { RecommendDialog } from "../components/RecommendDialog";
+import { PromptButton } from "../components/PromptButton";
 import type { Ctx } from "../App";
 import { langName } from "../languages";
 
@@ -218,6 +219,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
           </label>
         )}
         <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
+        <PromptButton engine={engine} engines={ctx.engines} toast={ctx.toast} />
         <LangPicker value={langs} onChange={setLangs} />
         <label className="toggle" title="Re-read lines with numbers from enhanced crops (slower, fixes digits)">
           <input type="checkbox" checked={refine} onChange={(e) => setRefine(e.target.checked)} /> Refine numbers

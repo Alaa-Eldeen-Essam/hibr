@@ -73,6 +73,9 @@ tables, and right-to-left lines stay right to left.
 
 - **Read:** hover a line to see its box. The footer says which engine `auto` chose and why, and how many lines have
   low confidence; click that count to jump to each one.
+- **Prompt:** models that read with a prompt (the local vision-language models and the cloud chat engines) show a
+  Prompt button: see the default, edit it, save your own, or go back to the default. Saved prompts also apply in the
+  CLI and the API.
 - **First scan:** if no installed engine reads your languages, Hibr shows the model it recommends for them, why, each
   download and its size, the hardware it wants and anything else it needs, and downloads only when you click.
 - **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
@@ -143,6 +146,8 @@ hibr server url http://localhost:1234/v1   # your own model server (LM Studio he
 hibr server models                    # its models; read with one: hibr run scan.png -m server:<model>
 hibr serve                            # the REST API below
 hibr rm nuqta
+hibr prompt deepseek-ocr               # the prompt a model reads with; hibr prompt <engine> "…" saves your own,
+                                      #   --reset goes back to the default; hibr run … --prompt "…" for one run
 hibr -h                               # help; every command has -h too (hibr run -h)
 ```
 
@@ -169,6 +174,7 @@ curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/oc
 | `POST /api/compare` | Several engines on the same file |
 | `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
+| `GET`/`PUT /api/prompts?engine=…` | The prompt an engine reads with (default, saved); `PUT {"prompt": "…"}` saves your own, `null` resets. `/api/ocr` also takes `prompt` for one request |
 | `GET /api/recommend?langs=ar,en` | What to download when no engine reads these languages (`/api/ocr` answers 424 with `no_engine`) |
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
 | `DELETE /api/models/{name}` | Delete a model |
@@ -209,16 +215,27 @@ hardware, following the [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/bl
 | `tesseract` | 100+ languages, fastest | Apache-2.0 |
 | `rapidocr` | Fastest CPU engine (Chinese + English) | Apache-2.0 |
 | `doctr` | Latin-script documents | Apache-2.0 |
+| `lighton-ocr` | LightOnOCR-2 1B: whole pages to text and Markdown tables; European languages, Chinese, Japanese | Apache-2.0 |
+| `glm-ocr` | GLM-OCR 0.9B: Chinese, English, French, Spanish, Russian, German, Japanese, Korean | MIT |
+| `minicpm-ocr` | MiniCPM-OCR 1.0: Chinese and English documents | Apache-2.0 |
+| `typhoon-ocr` | Typhoon OCR 2: Thai and English, with layout categories | Apache-2.0 |
+| `dots-ocr` | dots.ocr 1.7B: multilingual document parsing | MIT |
+| `deepseek-ocr` | DeepSeek-OCR: multilingual document OCR | MIT |
+| `qianfan-ocr` | Qianfan-OCR 4B: documents to Markdown | Apache-2.0 |
+| `hf` | Any GGUF vision model on Hugging Face: `hibr pull hf:<org>/<repo>`, then `-m hf:<org>/<repo>`. Hibr picks the file (Q4_K_M or Q8_0) and shows the plan first; not checked by Hibr | the model's licence |
 | `gemini` ☁ | Google Gemini with your API key: lines with boxes and labels (default model `gemini-3.1-flash-lite`, about 5 s a page; any other with `gemini:<model>`) | Gemini API terms |
 | `claude` ☁ | Anthropic Claude with your API key (`pip install hibr[claude]`): lines with pixel boxes and labels (default `claude-opus-5-5`, any other with `claude:<model>`) | Anthropic API terms |
 | `openai` ☁ | OpenAI with your API key: any GPT vision model (default `gpt-6.1-terra`, e.g. `openai:gpt-6-luna`) | OpenAI API terms |
 | `openrouter` ☁ | Hundreds of vision models from one OpenRouter key: `openrouter:x-ai/grok-4.7`, `openrouter:qwen/qwen4-max`, … | OpenRouter and model terms |
+| `groq` ☁ | Groq with your API key: fast vision models (default `qwen/qwen3.8-27b`, any other with `groq:<model>`) | Groq API terms |
+| `google-vision` ☁ | Google Cloud Vision with your API key: document OCR with word boxes | Google Cloud terms |
+| `ocr-space` ☁ | OCR.space with a free API key: word boxes; free tier 1 MB per image, 500 requests a day | OCR.space terms |
 | `server` | Your own OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp): `server:<model>`. Address from `hibr server url` or the app's Settings (default Ollama, `http://localhost:11434/v1`; `HIBR_SERVER_URL` overrides), optional key with `hibr key set server` | the model's licence |
 | `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`). Any Mistral vision chat model reads lines with boxes like Gemini: `mistral:mistral-medium-latest`, `mistral:mistral-small-latest`, `mistral:ministral-8b-latest` | Mistral API terms |
 
 ☁ Cloud engines upload the page to the provider and may cost money. Hibr never picks them on its own (`auto` is
 always local); add a key with `hibr key set <provider>` or in the app's Settings, or set `GEMINI_API_KEY`,
-`MISTRAL_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`.
+`MISTRAL_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `GOOGLE_VISION_API_KEY` or `OCR_SPACE_API_KEY`.
 
 Models are stored in `HIBR_HOME` (default `~/.hibr`); in the desktop app, set it under Settings → Models folder.
 

@@ -72,6 +72,25 @@ GGUF = {
     "nuqta:4b": GGUFSpec("SalahALHaismawi/Nuqta-Arabic-OCR-4B-GGUF", "nuqta-ocr-4b-Q4_K_M.gguf",
                          "nuqta-ocr-4b-mmproj-f16.gguf", "nuqta", ("--jinja", "--reasoning-budget", "0")),
 }
+# Document OCR models published as GGUF by ggml-org (the llama.cpp team) or by their own makers.
+GGUF.update({
+    "glm-ocr": GGUFSpec("ggml-org/GLM-OCR-GGUF", "GLM-OCR-Q8_0.gguf", "mmproj-GLM-OCR-Q8_0.gguf", "glm-ocr"),
+    "lighton-ocr": GGUFSpec("ggml-org/LightOnOCR-2-1B-GGUF", "LightOnOCR-2-1B-Q8_0.gguf",
+                            "mmproj-LightOnOCR-2-1B-Q8_0.gguf", "lighton-ocr"),
+    "minicpm-ocr": GGUFSpec("openbmb/MiniCPM-OCR-1.0-gguf", "MiniCPM-OCR-1_0-Q4_K_M.gguf", "mmproj-model-f16-4x.gguf",
+                            "minicpm-ocr"),
+    "minicpm-ocr:q8": GGUFSpec("openbmb/MiniCPM-OCR-1.0-gguf", "MiniCPM-OCR-1_0-Q8_0.gguf", "mmproj-model-f16-4x.gguf",
+                               "minicpm-ocr"),
+    "typhoon-ocr": GGUFSpec("typhoon-ai/typhoon-ocr2-2b-GGUF", "typhoon-ocr2-2b-Q4_K_M.gguf",
+                            "mmproj-typhoon-ocr2-2b-f16.gguf", "typhoon-ocr"),
+    "typhoon-ocr:q8": GGUFSpec("typhoon-ai/typhoon-ocr2-2b-GGUF", "typhoon-ocr2-2b-Q8_0.gguf",
+                               "mmproj-typhoon-ocr2-2b-f16.gguf", "typhoon-ocr"),
+    "dots-ocr": GGUFSpec("ggml-org/dots.ocr-GGUF", "dots.ocr-Q8_0.gguf", "mmproj-dots.ocr-Q8_0.gguf", "dots-ocr"),
+    "deepseek-ocr": GGUFSpec("ggml-org/DeepSeek-OCR-GGUF", "DeepSeek-OCR-Q8_0.gguf", "mmproj-DeepSeek-OCR-Q8_0.gguf",
+                             "deepseek-ocr"),
+    "qianfan-ocr": GGUFSpec("ggml-org/Qianfan-OCR-GGUF", "Qianfan-OCR-Q8_0.gguf", "mmproj-Qianfan-OCR-Q8_0.gguf",
+                            "qianfan-ocr"),
+})
 GGUF["surya:2.5-q8"] = GGUF["surya"]
 GGUF["nuqta:0.8b"] = GGUF["nuqta"]
 
@@ -79,6 +98,15 @@ GGUF_INFO = {
     "surya": ("Surya 2.5: layout + reading order + text, 90+ languages",
               "weights: modified OpenRAIL-M (limits some commercial use)"),
     "nuqta": ("Nuqta Arabic OCR: best published Arabic accuracy", "Apache-2.0"),
+    "glm-ocr": ("GLM-OCR (Zhipu AI, 0.9B): documents in Chinese, English, French, Spanish, Russian, German, Japanese, "
+                "Korean", "MIT"),
+    "lighton-ocr": ("LightOnOCR-2 (LightOn, 1B): fast end-to-end document OCR, European languages, Chinese, Japanese",
+                    "Apache-2.0"),
+    "minicpm-ocr": ("MiniCPM-OCR 1.0 (OpenBMB): Chinese and English documents", "Apache-2.0"),
+    "typhoon-ocr": ("Typhoon OCR 2 (2B): Thai and English documents, layout with text", "Apache-2.0"),
+    "dots-ocr": ("dots.ocr (rednote, 1.7B): multilingual document parsing", "MIT"),
+    "deepseek-ocr": ("DeepSeek-OCR: multilingual document OCR", "MIT"),
+    "qianfan-ocr": ("Qianfan-OCR (Baidu, 4B): documents to Markdown", "Apache-2.0"),
 }
 
 
@@ -111,6 +139,94 @@ class GGUFPackage(Package):
         (self.dir / self.spec.model_file).unlink(missing_ok=True)
         if not siblings:
             (self.dir / self.spec.mmproj_file).unlink(missing_ok=True)
+
+
+class HFGGUFPackage(Package):
+    """Any GGUF vision model on Hugging Face: hf:<org>/<repo> (Hibr picks a Q4_K_M or Q8_0 file and the vision
+    projector), or hf:<org>/<repo>/<file.gguf> to choose the file. The choice is saved next to the files, so the
+    model runs offline after the pull. Hibr has not checked these models: quality and licences vary."""
+    engine = "hf"
+    PREFERRED = ("Q4_K_M", "Q4_K", "Q5_K_M", "Q8_0", "Q6_K", "Q4_0")
+
+    def __init__(self, ref: str):
+        parts = ref.strip("/").split("/")
+        if len(parts) < 2:
+            raise HibrError("Name a Hugging Face repo: e.g. `hibr pull hf:ggml-org/GLM-OCR-GGUF`")
+        self.repo, self.file = "/".join(parts[:2]), "/".join(parts[2:]) or None
+        self.name = f"hf:{self.repo}" + (f"/{self.file}" if self.file else "")
+        self.dir = config.home() / "gguf" / ("hf--" + self.repo.replace("/", "--"))
+        meta = self._meta()
+        self.description = f"Hugging Face model {self.repo} (GGUF, run by llama.cpp; not checked by Hibr)"
+        self.licence = meta.get("licence", "see the model card")
+        self.spec = GGUFSpec(self.repo, meta.get("model_file", self.file or ""), meta.get("mmproj_file", ""), "hf",
+                             ("--jinja",))
+
+    def _meta(self) -> dict:
+        try:
+            import json
+
+            return json.loads((self.dir / "hibr.json").read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            return {}
+
+    def paths(self):
+        if not self.spec.model_file or not self.spec.mmproj_file:
+            return [self.dir / "hibr.json"]
+        return [self.dir / self.spec.model_file, self.dir / self.spec.mmproj_file, self.dir / "hibr.json"]
+
+    def specs(self):
+        import json
+
+        info = http_json(f"https://huggingface.co/api/models/{self.repo}?blobs=true")
+        files = {s["rfilename"]: s for s in info.get("siblings", []) if s["rfilename"].endswith(".gguf")}
+        mmproj = sorted((f for f in files if "mmproj" in f.lower()), key=lambda f: ("f16" not in f.lower(), f))
+        models = [f for f in files if "mmproj" not in f.lower()]
+        if not mmproj:
+            raise HibrError(f"{self.repo} has no mmproj (vision) file: it is not a vision model llama.cpp can run")
+        if self.file:
+            if self.file not in files:
+                raise HibrError(f"{self.repo} has no file {self.file}. GGUF files: {', '.join(sorted(models))}")
+            model = self.file
+        else:
+            ranked = [f for q in self.PREFERRED for f in models if q.lower() in f.lower()]
+            model = (ranked or sorted(models, key=lambda f: files[f].get("size") or 0))[0] if models else None
+        if not model:
+            raise HibrError(f"{self.repo} has no GGUF model file")
+        licence = (info.get("cardData") or {}).get("license") or "see the model card"
+        self.spec = GGUFSpec(self.repo, model, mmproj[0], "hf", ("--jinja",))
+        self.licence = licence
+        out = []
+        for f in (model, mmproj[0]):
+            lfs = files[f].get("lfs") or {}
+            out.append(FileSpec(self.dir / f, f"https://huggingface.co/{self.repo}/resolve/main/{f}",
+                                size=files[f].get("size") or lfs.get("size"), sha256=lfs.get("sha256")))
+        return out
+
+    def post_install(self):
+        """Remember which files were chosen, so the model runs offline from now on."""
+        import json
+
+        (self.dir / "hibr.json").write_text(json.dumps({"repo": self.repo, "model_file": self.spec.model_file,
+                                                        "mmproj_file": self.spec.mmproj_file,
+                                                        "licence": self.licence}), encoding="utf-8")
+
+    def remove(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    @classmethod
+    def installed_ones(cls) -> list["HFGGUFPackage"]:
+        root = config.home() / "gguf"
+        out = []
+        for meta in sorted(root.glob("hf--*/hibr.json")) if root.exists() else []:
+            try:
+                import json
+
+                pkg = cls(json.loads(meta.read_text(encoding="utf-8"))["repo"])
+            except (ValueError, KeyError, HibrError):
+                continue
+            if pkg.installed():
+                out.append(pkg)
+        return out
 
 
 # ------------------------------------------------------------------ llama.cpp runtime (GitHub releases)
@@ -367,10 +483,14 @@ class DocTRPackage(Package):
 
 
 def resolve(name: str) -> Package:
+    if name.strip().lower().startswith("hf:"):  # Hugging Face ids keep their case
+        return HFGGUFPackage(name.strip()[3:])
     name = name.strip().lower()
     base, _, tag = name.partition(":")
     if name in GGUF:
         return GGUFPackage(name)
+    if base == "hf":
+        return HFGGUFPackage(name.split(":", 1)[1])
     if base in ("llama.cpp", "llamacpp", "llama"):
         return LlamaCppPackage()
     if base == "doctr":
@@ -396,6 +516,13 @@ CATALOG = [
     ("nuqta", "Nuqta Arabic OCR 0.8B Q4 (alias nuqta:0.8b)", "~0.77 GB"),
     ("nuqta:0.8b-q8", "Nuqta Arabic OCR 0.8B Q8", "~1.08 GB"),
     ("nuqta:4b", "Nuqta Arabic OCR 4B Q4 (most accurate, needs ~5 GB VRAM)", "~3.57 GB"),
+    ("glm-ocr", "GLM-OCR 0.9B: documents in 8 languages", "~1.43 GB"),
+    ("lighton-ocr", "LightOnOCR-2 1B: fast end-to-end document OCR", "~1.09 GB"),
+    ("minicpm-ocr", "MiniCPM-OCR 1.0 Q4 (Chinese and English); minicpm-ocr:q8 for full quality", "~1.43 GB"),
+    ("typhoon-ocr", "Typhoon OCR 2 Q4: Thai and English, layout with text; typhoon-ocr:q8", "~1.94 GB"),
+    ("dots-ocr", "dots.ocr 1.7B: multilingual document parsing", "~3.24 GB"),
+    ("deepseek-ocr", "DeepSeek-OCR: multilingual document OCR", "~3.57 GB"),
+    ("qianfan-ocr", "Qianfan-OCR 4B: documents to Markdown", "~5.05 GB"),
     ("llama.cpp", "Runtime for the GGUF models above", "~0.03 GB"),
     ("paddle:<lang>", "PaddleOCR: one pack per language, e.g. paddle:ar, paddle:fr", "~0.07-0.2 GB"),
     ("easyocr:<langs>", "EasyOCR: several languages in one pass, e.g. easyocr:ar,en", "~0.1-0.3 GB"),
@@ -414,11 +541,12 @@ def installed_packages() -> list[Package]:
     home = config.home()
     found: list[Package] = []
     seen_files = set()
-    for name in ("surya", "surya:2.5-f16", "nuqta", "nuqta:0.8b-q8", "nuqta:4b"):
+    for name in GGUF:  # aliases (surya:2.5-q8 = surya) point at the same file and are listed once
         pkg = GGUFPackage(name)
         if pkg.installed() and pkg.paths()[0] not in seen_files:
             seen_files.add(pkg.paths()[0])
             found.append(pkg)
+    found += HFGGUFPackage.installed_ones()
     for pkg in (LlamaCppPackage(), DocTRPackage()):
         if pkg.installed():
             found.append(pkg)

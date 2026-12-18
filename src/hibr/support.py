@@ -24,6 +24,9 @@ DOCTR = ["en", "fr", "de", "es", "it", "pt", "nl", "da", "fi", "no", "sv", "pl",
 ENGINE_LANGUAGES: dict[str, list[str] | None] = {
     "tesseract": TESSERACT_LANGS, "paddle": PADDLE, "easyocr": EASYOCR, "doctr": DOCTR,
     "rapidocr": ["en", "zh"], "nuqta": ["ar", "en"],
+    "glm-ocr": ["zh", "en", "fr", "es", "ru", "de", "ja", "ko"],
+    "lighton-ocr": ["en", "fr", "de", "es", "it", "nl", "pt", "sv", "da", "zh", "ja"],
+    "minicpm-ocr": ["zh", "en"], "typhoon-ocr": ["th", "en"],
 }
 
 # Facts shown on each catalog card. langs: a list, or a short text when the model detects the language itself.
@@ -45,6 +48,18 @@ CARD_INFO: dict[str, dict] = {
                       hardware="GPU recommended"),
     "paddle-v3:<lang>": dict(langs=PADDLE_V3, pick="one", boxes=True, layout=False, hardware="CPU"),
     "doctr": dict(langs=DOCTR, boxes=True, layout=False, hardware="CPU"),
+    "glm-ocr": dict(langs=["zh", "en", "fr", "es", "ru", "de", "ja", "ko"], boxes=False, layout=False,
+                    hardware="GPU recommended"),
+    "lighton-ocr": dict(langs=["en", "fr", "de", "es", "it", "nl", "pt", "sv", "da", "zh", "ja"], boxes=False,
+                        layout=False, hardware="GPU recommended"),
+    "minicpm-ocr": dict(langs=["zh", "en"], boxes=False, layout=False, hardware="GPU recommended"),
+    "typhoon-ocr": dict(langs=["th", "en"], boxes=False, layout=True, hardware="GPU recommended"),
+    "dots-ocr": dict(langs="Many languages, detected automatically", boxes=False, layout=False,
+                     hardware="GPU recommended"),
+    "deepseek-ocr": dict(langs="Many languages, detected automatically", boxes=False, layout=False,
+                         hardware="GPU recommended"),
+    "qianfan-ocr": dict(langs="Many languages, detected automatically", boxes=False, layout=False,
+                        hardware="GPU recommended"),
 }
 
 # How a multi-language model name joins its languages.

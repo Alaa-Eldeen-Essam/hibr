@@ -15,7 +15,8 @@ IMG = Path(__file__).parent / "data" / "invoice_ar_en.png"
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HIBR_HOME", str(tmp_path))
     for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "MISTRAL_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-                "OPENROUTER_API_KEY", "HIBR_SERVER_KEY", "HIBR_SERVER_URL"):
+                "OPENROUTER_API_KEY", "HIBR_SERVER_KEY", "HIBR_SERVER_URL", "GROQ_API_KEY", "GOOGLE_VISION_API_KEY",
+                "OCR_SPACE_API_KEY"):
         monkeypatch.delenv(var, raising=False)
     return tmp_path
 
@@ -135,6 +136,7 @@ def _chat_reply(sent):
 @pytest.mark.parametrize("engine,url,model", [
     ("openai", "https://api.openai.com/v1/chat/completions", "gpt-6.1-terra"),
     ("openrouter:x-ai/grok-4.7", "https://openrouter.ai/api/v1/chat/completions", "x-ai/grok-4.7"),
+    ("groq", "https://api.groq.com/openai/v1/chat/completions", "qwen/qwen3.8-27b"),
 ])
 def test_openai_compatible_cloud(home, monkeypatch, engine, url, model):
     keys.set_key(engine.split(":")[0], "key-1234567890")
@@ -221,3 +223,69 @@ def test_claude_image_size_matches_anthropic_examples():
     assert cloud.claude_image_size(1920, 1080, 1568, 1568) == (1456, 819)
     assert cloud.claude_image_size(1075, 1520, 1568, 1568) == (924, 1307)
     assert cloud.claude_image_size(900, 220, 2576, 4784) == (900, 220)
+
+
+def _gv_word(text, x0, y0, x1, y1, brk=None):
+    """One word in the shape of Cloud Vision's fullTextAnnotation (zero coordinates are left out, as Google does)."""
+    verts = [{"x": x0, "y": y0}, {"x": x1, "y": y0}, {"x": x1, "y": y1}, {"x": x0, "y": y1}]
+    verts = [{k: v for k, v in p.items() if v} for p in verts]
+    syms = [{"text": c} for c in text]
+    if brk:
+        syms[-1]["property"] = {"detectedBreak": {"type": brk}}
+    return {"boundingBox": {"vertices": verts}, "symbols": syms, "confidence": 0.9}
+
+
+def test_google_vision_document_text(home, monkeypatch):
+    keys.set_key("google-vision", "test-google-vision-key")
+    sent = {}
+
+    def fake_post(url, body, headers, provider):
+        sent.update(url=url, body=body, headers=headers)
+        para = {"words": [_gv_word("Invoice", 0, 10, 80, 30, "SPACE"), _gv_word("No.", 90, 10, 120, 30, "EOL_SURE_SPACE"),
+                          _gv_word("Total", 0, 50, 60, 70, "LINE_BREAK")]}
+        return {"responses": [{"fullTextAnnotation": {"pages": [{"blocks": [{"paragraphs": [para]}]}]}}]}
+
+    monkeypatch.setattr(cloud, "post_json", fake_post)
+    r = OCR("google-vision", langs="en").read(IMG)
+    assert sent["url"] == "https://vision.googleapis.com/v1/images:annotate"
+    assert sent["headers"] == {"x-goog-api-key": "test-google-vision-key"}
+    req = sent["body"]["requests"][0]
+    assert req["features"] == [{"type": "DOCUMENT_TEXT_DETECTION"}] and req["image"]["content"]
+    lines = r.pages[0].lines
+    assert [l.text for l in lines] == ["Invoice No.", "Total"]
+    assert lines[0].bbox == (0, 10, 120, 30) and lines[1].bbox == (0, 50, 60, 70)
+
+
+def test_google_vision_error_is_reported(home, monkeypatch):
+    keys.set_key("google-vision", "test-google-vision-key")
+    monkeypatch.setattr(cloud, "post_json", lambda *a: {"responses": [{"error": {"code": 7, "message": "API disabled"}}]})
+    with pytest.raises(HibrError, match="API disabled"):
+        OCR("google-vision", langs="en").read(IMG)
+
+
+def test_ocr_space_words_become_lines(home, monkeypatch):
+    import io
+
+    keys.set_key("ocr-space", "K000000000000")
+    sent = {}
+    reply = {"IsErroredOnProcessing": False, "ParsedResults": [{"ParsedText": "Nile Paper Co.", "TextOverlay": {
+        "Lines": [{"Words": [{"WordText": "Nile", "Left": 10, "Top": 20, "Width": 40, "Height": 12},
+                             {"WordText": "Paper", "Left": 55, "Top": 20, "Width": 50, "Height": 12}]}]}}]}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        sent.update(url=req.full_url, headers=dict(req.header_items()), data=req.data)
+        return Resp(json.dumps(reply).encode())
+
+    monkeypatch.setattr(cloud.urllib.request, "urlopen", fake_urlopen)
+    r = OCR("ocr-space", langs="en").read(IMG)
+    assert sent["url"] == "https://api.ocr.space/parse/image" and sent["headers"]["Apikey"] == "K000000000000"
+    assert b"OCREngine=2" in sent["data"] and b"isOverlayRequired=true" in sent["data"] and b"language=auto" in sent["data"]
+    line = r.pages[0].lines[0]
+    assert line.text == "Nile Paper" and line.bbox is not None and line.bbox[2] > line.bbox[0]

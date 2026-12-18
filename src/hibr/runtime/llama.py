@@ -26,7 +26,7 @@ def model_paths(pkg: GGUFPackage) -> tuple[str, str]:
     """Local file paths; never downloads (that is `hibr pull`)."""
     if not pkg.installed():
         raise ModelNotInstalled(pkg.name)
-    model, mmproj = pkg.paths()
+    model, mmproj = pkg.paths()[:2]
     return str(model), str(mmproj)
 
 
@@ -60,14 +60,16 @@ class LlamaServer:
         self.stop()
         raise TimeoutError("llama-server did not become ready")
 
-    def chat(self, image: Image.Image, prompt: str, max_tokens: int = 4096) -> str:
+    def chat(self, image: Image.Image, prompt: str, max_tokens: int = 4096, text_first: bool = False) -> str:
         buf = io.BytesIO()
         image.save(buf, format="PNG")
         b64 = base64.b64encode(buf.getvalue()).decode()
-        body = {"model": self.model.spec.alias, "temperature": 0, "max_tokens": max_tokens, "messages": [
-            {"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                {"type": "text", "text": prompt}]}]}
+        content = [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}}]
+        if prompt:  # some models (LightOnOCR) take the image alone
+            text = {"type": "text", "text": prompt}
+            content = [text, *content] if text_first else [*content, text]
+        body = {"model": self.model.spec.alias, "temperature": 0, "max_tokens": max_tokens,
+                "messages": [{"role": "user", "content": content}]}
         req = urllib.request.Request(f"{self.url}/v1/chat/completions", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=900) as r:

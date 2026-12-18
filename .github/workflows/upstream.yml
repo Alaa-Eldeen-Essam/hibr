@@ -1,0 +1,54 @@
+name: upstream
+
+# Weekly: are the models and programs Hibr downloads still where Hibr looks for them, and do they still read a page?
+# Catches upstream changes (a renamed release asset, a moved model) before users hit them.
+on:
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install Hibr with the packages that name their own model files
+        run: pip install -e ".[paddle,easyocr]"
+      - name: Every catalog model can be found and its files answer (nothing is downloaded)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/check_upstream.py
+
+  read:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Vulkan loader for the Linux llama.cpp build
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+      - name: Install Hibr without engine packages (pip install hibr)
+        run: pip install -e .
+      - name: Pull llama.cpp and the smallest model, then read the sample invoice
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HIBR_HOME: ${{ runner.temp }}/hibr
+          PYTHONIOENCODING: utf-8
+        run: |
+          hibr pull llama.cpp -y
+          hibr pull nuqta -y
+          hibr run desktop/public/sample-invoice.png -m nuqta -l ar,en --device cpu | tee out.txt
+          grep -q "Invoice" out.txt

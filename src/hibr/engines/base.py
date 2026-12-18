@@ -18,6 +18,9 @@ class Engine(ABC):
     modules: ClassVar[tuple[str, ...]] = ()
     #: ISO 639-1 codes the engine can read, or None for "many / model decides".
     languages: ClassVar[frozenset[str] | None] = None
+    #: The default prompt for engines that read with one (vision-language models); None for classic OCR.
+    #: Users can replace it (hibr.prompts); the engine reads `self.prompt`.
+    prompt: str | None = None
     #: True when the engine returns layout labels and reading order itself.
     layout_aware: ClassVar[bool] = False
     licence: ClassVar[str] = ""

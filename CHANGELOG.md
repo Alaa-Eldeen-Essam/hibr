@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 (18 Dec 2026)
+
+- Seven document OCR models run locally by llama.cpp, from files published by ggml-org (the llama.cpp team) or the
+  models' makers, each with the prompt from its model card: `lighton-ocr`, `glm-ocr`, `minicpm-ocr`,
+  `typhoon-ocr`, `dots-ocr`, `deepseek-ocr`, `qianfan-ocr`. Pull them like any model (`hibr pull lighton-ocr`).
+- `hf:` models: `hibr pull hf:<org>/<repo>` fetches any GGUF vision model from Hugging Face (Hibr picks the file and
+  shows the plan first), then `-m hf:<org>/<repo>` reads with it, offline.
+- Editable prompts: every engine that reads with a prompt (the local vision-language models and the cloud chat
+  engines) has a default (the model card's, or the llama.cpp example's where llama.cpp expects its own short prompt)
+  that you can replace in the app (Prompt button in Read), the CLI (`hibr prompt <engine>`, `hibr run --prompt`)
+  or the API (`/api/prompts`, `prompt` in `/api/ocr`). For the cloud engines Hibr's default asks for JSON lines
+  with boxes; a prompt that changes that format gives the text without boxes.
+- Cloud engines: `groq` (fast vision models), `google-vision` (Google Cloud Vision document OCR with word boxes) and
+  `ocr-space` (free key, word boxes).
+- Fixed: `hibr run -f json` (and long text lines) printed to a pipe or file was wrapped at the terminal width, which
+  broke the JSON.
+- Fixed: models pulled from the newer catalog entries now show up in `hibr list` and the app's Installed table.
+- Weekly upstream check (`.github/workflows/upstream.yml`, `scripts/check_upstream.py`): every catalog model still
+  resolves, and Hibr pulls llama.cpp and a model and reads the sample invoice on Windows, Linux and macOS.
+
 ## 0.2.5 (18 Dec 2026)
 
 - First scan: when no installed engine reads the chosen languages, the app shows the recommended model, why, each
