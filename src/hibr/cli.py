@@ -138,7 +138,7 @@ def _offer_download(langs: list[str]):
     err.print(f"Recommended: [cyan]{rec['engine']}[/]: {rec['reason']}")
     err.print(f"Runs on: {rec['hardware'] or 'CPU'} · Licence: {rec['licence']}")
     if rec["pip"]:
-        err.print(f"It needs its Python package first: [cyan]pip install \"hibr[{rec['pip']}]\"[/]"
+        err.print(f"It needs its Python package first: [cyan]pip install \"hibr\\[{rec['pip']}]\"[/]"
                   + (f", then [cyan]hibr pull {rec['models'][0]}[/]" if rec["models"] else ""))
     if rec["system"]:
         err.print(f"It also needs the program {rec['system']}")
@@ -153,8 +153,13 @@ def _offer_download(langs: list[str]):
     err.print("Downloads: " + ", ".join(f"{s['name']} {_gb(s['bytes'])}" for s in sizes) + f" (total {_gb(total)})")
     if not sys.stdin.isatty():
         _fail("Download it first: " + " && ".join(f"hibr pull {m}" for m in rec["models"]))
-    if not typer.confirm(f"Download {_gb(total)} now and continue?", default=True):
-        raise typer.Exit(1)
+    try:
+        agreed = typer.confirm(f"Download {_gb(total)} now and continue?", default=True)
+    except (typer.Abort, EOFError):  # no answer possible (input closed): say what to run instead
+        agreed = False
+        err.print("")
+    if not agreed:
+        _fail("Nothing downloaded. To get it: " + " && ".join(f"hibr pull {m}" for m in rec["models"]))
     for m in rec["models"]:
         _pull(m, yes=True)
 

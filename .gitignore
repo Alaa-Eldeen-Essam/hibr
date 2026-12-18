@@ -19,3 +19,6 @@ desktop/src-tauri/target/
 desktop/src-tauri/gen/
 # local screenshots work
 .screens_tmp/
+
+# Python bundled into the desktop app at build time (scripts/bundle_python.py)
+desktop/src-tauri/python/

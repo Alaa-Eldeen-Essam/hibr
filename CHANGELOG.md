@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 (18 Dec 2026)
+
+- Fixed: on a plain `pip install hibr` (no engine packages), the first-scan recommendation crashed with "No module
+  named easyocr" instead of recommending a model. The tests now simulate a clean install.
+- First scan on an install without engine packages recommends a model that needs no extra Python package and
+  downloads in one step: `lighton-ocr` for English and other European languages, `glm-ocr` for Chinese, Japanese and
+  Korean, `typhoon-ocr` for Thai (Arabic keeps `nuqta`). `auto` also uses these when no classic engine is installed.
+- Fixed: the hint `pip install "hibr[paddle]"` lost the part in brackets; a first scan without a terminal to answer
+  in now prints the `hibr pull` commands instead of an error.
+
 ## 0.3.0 (18 Dec 2026)
 
 - Seven document OCR models run locally by llama.cpp, from files published by ggml-org (the llama.cpp team) or the

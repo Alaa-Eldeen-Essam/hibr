@@ -33,6 +33,13 @@ def _card(engine: str) -> dict:
                           "tesseract": "tesseract:<langs>"}.get(engine, engine), {})
 
 
+def _installed(resolve, name: str) -> bool:
+    try:
+        return resolve(name).installed()
+    except Exception:  # a package that cannot even describe its files is not installed
+        return False
+
+
 def recommend(langs: list[str], gpu: bool | None = None) -> dict | None:
     """{engine, reason, models (still to download), pip (extra to install or None), system (other program or None),
     hardware, licence}; None when no engine reads these languages."""
@@ -47,7 +54,10 @@ def recommend(langs: list[str], gpu: bool | None = None) -> dict | None:
             continue
         if name == "paddle" and len([l for l in langs if l != "en"]) > 1:
             continue  # one script per Paddle pack
-        missing = [m for m in models_for(name, langs) if not resolve(m).installed()]
+        if cls.available():
+            missing = [m for m in models_for(name, langs) if not _installed(resolve, m)]
+        else:  # without its Python package Hibr cannot name the files (paddle, easyocr): all of them are needed
+            missing = models_for(name, langs)
         system = None
         if name == "tesseract" and not config.tesseract_binary():
             system = "Tesseract 5 (https://github.com/UB-Mannheim/tesseract/wiki, brew install tesseract, " \

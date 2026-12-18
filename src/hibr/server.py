@@ -110,8 +110,9 @@ def recommend_download(langs: str = "en"):
     rec = recommend(languages.normalize(langs))
     if rec is None:
         raise HTTPException(404, "No engine reads these languages")
-    try:
-        rec["downloads"] = download_sizes(rec["models"])
+    try:  # sizes need the engine's Python package for some models (paddle, easyocr): only when it is installed
+        rec["downloads"] = download_sizes(rec["models"]) if not rec["pip"] else \
+            [{"name": m, "bytes": None} for m in rec["models"]]
     except Exception as e:  # offline: still say what to get
         rec["downloads"], rec["error"] = [{"name": m, "bytes": None} for m in rec["models"]], str(e)
     return rec

@@ -15,10 +15,15 @@ def empty_home(monkeypatch, tmp_path):
 
 @pytest.fixture
 def core_only(monkeypatch, empty_home):
-    """`pip install hibr`: no engine packages, so only engines without modules are available."""
+    """`pip install hibr`: no engine packages, so only engines without modules are available, and importing an
+    engine package fails as it would on a clean install (this is how CI caught a crash the full dev setup hid)."""
+    import sys
+
     for cls in ENGINES.values():
         if cls.modules:
             monkeypatch.setattr(cls, "available", classmethod(lambda c: False))
+    for module in ("easyocr", "paddleocr", "paddle", "surya", "doctr", "rapidocr", "pytesseract", "anthropic"):
+        monkeypatch.setitem(sys.modules, module, None)  # `import easyocr` now raises ImportError
 
 
 def test_core_install_recommends_nuqta_for_arabic(core_only):
@@ -26,9 +31,14 @@ def test_core_install_recommends_nuqta_for_arabic(core_only):
     assert r["engine"] == "nuqta" and r["models"] == ["llama.cpp", "nuqta"] and r["pip"] is None
 
 
-def test_core_install_english_needs_a_package(core_only):
-    r = rec_mod.recommend(["en"], gpu=False)
-    assert r["engine"] == "rapidocr" and r["pip"] == "rapidocr"
+def test_core_install_english_gets_a_model_that_needs_no_package(core_only):
+    r = rec_mod.recommend(["en"], gpu=False)  # the desktop installer has no engine packages: a one-click download
+    assert r["engine"] == "lighton-ocr" and r["models"] == ["llama.cpp", "lighton-ocr"] and r["pip"] is None
+
+
+def test_a_package_engine_still_says_what_to_install(core_only):
+    r = rec_mod.recommend(["el"], gpu=False)  # Greek: only Paddle reads it, and it needs its package
+    assert r["engine"] == "paddle" and r["pip"] == "paddle" and r["models"] == ["paddle:el"]
 
 
 def test_downloads_follow_the_language(empty_home, monkeypatch):
