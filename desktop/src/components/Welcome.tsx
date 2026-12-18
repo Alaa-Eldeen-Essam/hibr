@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, ApiError, formatBytes, type SetupOption, type SetupInfo } from "../api";
 import { LangPicker } from "./LangPicker";
-import { langName } from "../languages";
+import { langName, saveLangs, savedLangs } from "../languages";
 import { IconSave, IconX } from "./icons";
 
 const CLOUD = [
@@ -23,7 +23,7 @@ const total = (o: SetupOption) => o.downloads.reduce((a, d) => a + (d.bytes ?? 0
  */
 export function Welcome({ onDone, toast, onPack }: { onDone: (goTo?: "read" | "settings") => void; toast: (m: string) => void; onPack: (name: string) => void }) {
   const [step, setStep] = useState<"langs" | "pick" | "pulling" | "done">("langs");
-  const [langs, setLangs] = useState<string[]>(["en"]);
+  const [langs, setLangs] = useState<string[]>(savedLangs);
   const [info, setInfo] = useState<SetupInfo | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +32,7 @@ export function Welcome({ onDone, toast, onPack }: { onDone: (goTo?: "read" | "s
   const [key, setKey] = useState("");
 
   async function next() {
+    saveLangs(langs);  // Read, Compare and Batch start with these
     setError(null); setInfo(null); setStep("pick");
     try {
       const i = await api.setup(langs);

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { saveLangs, savedLangs } from "../languages";
 import { api, ApiError, cloudConsent, inTauri, native, saveFile } from "../api";
 import { ACCEPT } from "../components/DropZone";
 import { EngineSelect } from "../components/EngineSelect";
@@ -15,7 +16,7 @@ interface Item { file: File; state: "waiting" | "reading" | "done" | "error"; no
 export function Batch({ ctx }: { ctx: Ctx }) {
   const [items, setItems] = useState<Item[]>([]);
   const [engine, setEngine] = useState("auto");
-  const [langs, setLangs] = useState<string[]>(["ar", "en"]);
+  const [langs, setLangs] = useState<string[]>(savedLangs);
   const [format, setFormat] = useState<Format>("md");
   const [folder, setFolder] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -80,7 +81,7 @@ export function Batch({ ctx }: { ctx: Ctx }) {
       <div className="topbar">
         <h1>Batch</h1>
         <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
-        <LangPicker value={langs} onChange={setLangs} />
+        <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
         <select className="select" value={format} onChange={(e) => setFormat(e.target.value as Format)} title="Save each result as">
           <option value="md">Markdown</option><option value="txt">Plain text</option>
           <option value="json">JSON with boxes</option><option value="pdf">Searchable PDF</option>

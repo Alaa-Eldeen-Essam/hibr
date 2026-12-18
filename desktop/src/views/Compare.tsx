@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { saveLangs, savedLangs } from "../languages";
 import { api, ApiError, cloudConsent, type CompareRow } from "../api";
 import { DropZone, sampleFile } from "../components/DropZone";
 import { engineOptions } from "../components/EngineSelect";
@@ -6,12 +7,19 @@ import { LangPicker } from "../components/LangPicker";
 import { IconPlay } from "../components/icons";
 import { LineText } from "../components/LineText";
 import type { Ctx } from "../App";
-import type { DocState } from "./Read";
+import { unreadLangs, type DocState } from "./Read";
+
+/** Engines that read without a downloaded model (their models ship inside their package). */
+const NO_MODEL = new Set(["rapidocr"]);
 
 export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d: DocState) => void }) {
   const options = engineOptions(ctx.engines, ctx.models, ctx.modelServer).filter((o) => o.value !== "auto");
-  const [picked, setPicked] = useState<string[]>(() => ["surya", "nuqta", "tesseract", "paddle"].filter((n) => options.some((o) => o.value === n)));
-  const [langs, setLangs] = useState<string[]>(["ar", "en"]);
+  // Start with up to three engines that can read right now: their model is downloaded, or they need none.
+  const [langs, setLangs] = useState<string[]>(savedLangs);
+  const ready = () => options.map((o) => o.value)
+    .filter((v) => !v.includes(":") && (ctx.models.some((m) => m.engine === v) || NO_MODEL.has(v))
+      && !unreadLangs(v, langs, ctx.engines).length).slice(0, 3);
+  const [picked, setPicked] = useState<string[]>(ready);
   const [rows, setRows] = useState<CompareRow[] | null>(null);
   const [running, setRunning] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -20,9 +28,8 @@ export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc:
   // The engine list arrives after the first render: pick sensible defaults once it is there.
   const optionKey = options.map((o) => o.value).join();
   useEffect(() => {
-    if (!picked.length && options.length)
-      setPicked(["surya", "nuqta", "tesseract", "paddle"].filter((n) => options.some((o) => o.value === n)));
-  }, [optionKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!picked.length && options.length) setPicked(ready());
+  }, [optionKey, ctx.models.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Demo mode: #/compare?sample=1 opens the sample and compares the default engines.
   useEffect(() => {
@@ -72,7 +79,7 @@ export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc:
             {o.label.split(" · ")[0]}{o.label.includes("cloud") && " ☁"}
           </span>
         ))}
-        <LangPicker value={langs} onChange={setLangs} />
+        <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
         <div className="spacer" />
         <button className="btn primary" disabled={!doc.file || !picked.length || running.length > 0} onClick={run}>
           {running.length ? <span className="spin" /> : <IconPlay />} Compare {picked.length} engines

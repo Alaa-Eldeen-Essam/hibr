@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2 (18 Dec 2026)
+
+- The release workflow puts each version's CHANGELOG section back on its GitHub release after the installers are
+  uploaded (the upload step emptied the text on several releases; restored).
+- The app starts with the languages chosen in setup, in Read, Compare and Batch (it used to start with Arabic and
+  English), and remembers changes.
+- Compare pre-selects only engines that can read the chosen languages right now (no more "model not downloaded").
+- `hibr catalog` and the Models page list multilingual models first.
+- README: a much longer Python section (engines, pages, boxes, images in memory, re-reading an area, searchable
+  PDFs, comparing engines, cloud engines, your own server, Hugging Face models, prompts, default cloud models), a
+  Future work section, and new screenshots in French, German and Japanese.
+
 ## 0.4.1 (18 Dec 2026)
 
 - The app passes its process id to the engine in `HIBR_PARENT_PID` instead of a command-line flag, so a `hibr`

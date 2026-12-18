@@ -39,6 +39,16 @@ let display: Intl.DisplayNames | null = null;
 try { display = new Intl.DisplayNames(["en"], { type: "language" }); } catch { /* old WebView: codes only */ }
 
 /** English name for any language code Hibr or an engine uses ("ar" -> "Arabic"). */
+/** The languages the user reads most (chosen in setup, changed in Read); English until then. */
+export const savedLangs = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem("hibr.langs") ?? "null");
+    if (Array.isArray(v) && v.length) return v;
+  } catch { /* not saved yet */ }
+  return ["en"];
+};
+export const saveLangs = (langs: string[]) => { if (langs.length) localStorage.setItem("hibr.langs", JSON.stringify(langs)); };
+
 export const langName = (code: string): string => {
   const known = EXTRA[code] ?? LANGUAGES.find((l) => l.code === code)?.name;
   if (known) return known;

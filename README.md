@@ -16,7 +16,7 @@
 
 > Status: early preview. Expect breaking changes; see the [CHANGELOG](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md) for what each version added.
 
-<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app: a French invoice read, one line fixed by hand and the table read again as a real table" width="900"></p>
 
 Hibr works like Ollama, but for OCR: pull a model, run it on your own computer, and compare it with others.¹
 It gives every OCR engine one interface. Install the engines you want, then read images and PDFs with any of them
@@ -214,16 +214,86 @@ second. The API listens on 127.0.0.1 by default and has no authentication.
 ```python
 from hibr import OCR
 
-result = OCR("surya", langs="fr,en").read("invoice.pdf")
+result = OCR("auto", langs="fr,en").read("invoice.pdf")
 print(result.text)           # plain text
-print(result.to_markdown())  # Markdown (headings from layout-aware engines)
-print(result.to_json())      # lines with boxes and confidences
+print(result.to_markdown())  # Markdown (tables stay tables)
+print(result.to_json())      # every line with its box, confidence and label
 ```
 
-`OCR("auto", langs="ja")` picks the best installed engine for the script (Arabic, Latin, Chinese, Japanese/Korean or other) and the
-hardware, following the [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md); `ocr.auto_reason` says why. It never picks a cloud engine.
-`OCR(..., keep_raw=True)` keeps each cloud provider's own response in `page.raw`, and
-`ocr.read_region(image, (x1, y1, x2, y2))` re-reads one area of a page.
+**Pick the engine, the pages and how to read.**
+
+```python
+ocr = OCR("tesseract", langs="de,en", layout=True, refine_numbers=True)  # layout needs `hibr pull paddle-layout`
+result = ocr.read("report.pdf", pages=[0, 1])   # first two pages (counted from 0)
+print(ocr.name, ocr.auto_reason)                 # auto_reason says why "auto" chose an engine (None if you named it)
+
+for page in result.pages:
+    for line in page.lines:
+        print(line.text, line.bbox, line.confidence, line.label)  # bbox: (x1, y1, x2, y2) in page pixels
+print(f"{result.seconds:.1f} s")
+```
+
+**Images in memory, one area again, and a searchable PDF.**
+
+```python
+from PIL import Image
+from hibr.inputs import load_pages
+from hibr.pdf import searchable_pdf
+
+ocr = OCR("lighton-ocr", langs="ja")
+receipt = ocr.read(Image.open("receipt.jpg"))     # a PIL image (or a numpy array) works too
+
+pages = load_pages("scan.pdf")                     # the page images, ready to read
+result = ocr.read_images(pages)
+again = OCR("tesseract", langs="ja").read_region(pages[0], (120, 400, 900, 640))  # re-read one area
+open("scan.ocr.pdf", "wb").write(searchable_pdf(result, pages))                   # image + invisible text layer
+```
+
+**Several engines on the same page.**
+
+```python
+for name in ("tesseract", "lighton-ocr", "glm-ocr"):
+    r = OCR(name, langs="en").read("form.png")
+    print(f"{name:12} {r.seconds:5.1f} s  {r.text[:60]!r}")
+```
+
+**Cloud engines** (they upload the page; your own key, saved once or read from `GEMINI_API_KEY` and the like).
+
+```python
+from hibr import OCR, keys
+
+keys.set_key("gemini", "…")                        # or: hibr key set gemini
+r = OCR("gemini", langs="hi").read("notice.png")             # Hibr's default model for the provider
+r = OCR("openrouter:qwen/qwen3.8-flash", langs="ar,en").read("invoice.pdf")  # any model with provider:<model>
+r = OCR("claude", langs="ko", keep_raw=True).read("menu.jpg")
+print(r.pages[0].raw)                              # the provider's own answer, kept with keep_raw=True
+
+r = OCR("ocr-space", langs="en").read("form.png")  # OCR.space: a free key, word boxes
+r = OCR("google-vision", langs="zh").read("sign.jpg")
+```
+
+**Your own model server and any Hugging Face model.**
+
+```python
+OCR("server:qwen3-vl", langs="en").read("page.png")      # Ollama, LM Studio or vLLM (hibr server url ...)
+OCR("hf:ggml-org/GLM-OCR-GGUF", langs="zh").read("page.png")  # after: hibr pull hf:ggml-org/GLM-OCR-GGUF
+```
+
+**Prompts and default cloud models** (the same settings the app and CLI use).
+
+```python
+from hibr import OCR, cloud_models, prompts
+
+OCR("glm-ocr", langs="en", prompt="Table Recognition:").read("table.png")  # this read only
+prompts.save("deepseek-ocr", "OCR")                 # every read from now on; prompts.save(name, None) resets
+cloud_models.save("openrouter", "x-ai/grok-4.7")    # openrouter's default model from now on
+```
+
+`OCR("auto", langs="ja")` picks the best installed engine for the script (Arabic, Latin, Chinese, Japanese/Korean
+or other) and the hardware, following the
+[benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md). It never picks a cloud engine.
+When nothing installed reads your languages it raises `hibr.NoEngine`; `hibr.recommend.recommend(["ja"])` says
+what to download.
 
 ## Engines
 
@@ -305,6 +375,25 @@ The newer llama.cpp models (`lighton-ocr`, `glm-ocr`, `minicpm-ocr`, `typhoon-oc
 
 ¹ Without one slide where Surya returned 1,538 characters of repeated text for a one-character line (15.46 with it).
 ² A synthetic stress test (mixed fonts, letter-spacing, distorted words), so every engine scores low.
+
+## Future work
+
+Planned next, roughly in this order. Ideas and pull requests are welcome in
+[Issues](https://github.com/Alaa-Eldeen-Essam/hibr/issues).
+
+| What | Why |
+|---|---|
+| **Result cache** | Reading the same file with the same engine and languages again comes back instantly, and cloud reads are not paid twice. |
+| **Cloud cost tracking and a spending limit** | Pages, tokens and an estimated cost per provider, and an optional monthly limit, so there are no surprise bills. |
+| **Usage panel in the app** | Pages read per engine, cloud spending and cache hits at a glance. |
+| **MCP server** | AI assistants and agents can read documents through Hibr, on your computer. |
+| **Automatic fallback** | If an engine fails on a page, the next suitable one reads it instead. |
+| **Watch folder** | Drop files into a folder and Hibr reads them as they arrive. |
+| **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |
+| **Benchmarks for the newer models** | Scores for `lighton-ocr`, `glm-ocr`, `dots-ocr` and the others, so `auto` can use them with evidence. |
+| **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
+| **Verified engines** | Each engine marked as tested by Hibr, checked against its docs, or community, with its benchmark score. |
+| **Code-signed installers** | Free signing for open-source projects (SignPath) once Hibr qualifies. |
 
 ## Licence
 

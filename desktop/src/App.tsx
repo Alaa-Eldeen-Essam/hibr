@@ -47,7 +47,8 @@ export default function App() {
   const [bundled, setBundled] = useState<string | null>(null);
   const [welcome, setWelcome] = useState(false);
   const [packing, setPacking] = useState<string | null>(null);
-  const [packsDone, setPacksDone] = useState(0);  // bumps after a pack install, so open views reload
+  const [packsDone, setPacksDone] = useState(0);
+  const [setups, setSetups] = useState(0);  // bumps when setup ends, so the views start with its languages  // bumps after a pack install, so open views reload
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [home, setHome] = useState<string | null>(null);
@@ -146,9 +147,9 @@ export default function App() {
             <div className="banner err"><div className="grow">{serverError}</div><button className="btn" onClick={() => setView("settings")}>Open settings</button></div>
           </div>
         )}
-        {view === "read" && <Read ctx={ctx} doc={readDoc} setDoc={setReadDoc} />}
-        {view === "compare" && <Compare ctx={ctx} doc={cmpDoc} setDoc={setCmpDoc} />}
-        {view === "batch" && <Batch ctx={ctx} />}
+        {view === "read" && <Read key={`r${setups}`} ctx={ctx} doc={readDoc} setDoc={setReadDoc} />}
+        {view === "compare" && <Compare key={`c${setups}`} ctx={ctx} doc={cmpDoc} setDoc={setCmpDoc} />}
+        {view === "batch" && <Batch key={`b${setups}`} ctx={ctx} />}
         {view === "models" && <Models ctx={ctx} />}
         {view === "settings" && <Settings ctx={ctx} />}
       </main>
@@ -160,7 +161,7 @@ export default function App() {
         setPacksDone((n) => n + 1);
       }} />}
       {welcome && <Welcome key={packsDone} toast={toast} onPack={(name) => setPacking(name)} onDone={(goTo) => {
-        localStorage.setItem("hibr.welcomed", "1"); setWelcome(false); refresh(); if (goTo) setView(goTo);
+        localStorage.setItem("hibr.welcomed", "1"); setWelcome(false); setSetups((n) => n + 1); refresh(); if (goTo) setView(goTo);
       }} />}
       {toastMsg && <div className="toast">{toastMsg}</div>}
     </div>

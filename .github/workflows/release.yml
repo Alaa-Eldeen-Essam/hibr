@@ -150,3 +150,13 @@ jobs:
           sha256sum Hibr* > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
+      # tauri-action empties the release text when it uploads the installers: put the CHANGELOG section back
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          path: src
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${TAG#v}"
+          awk -v v="## $v " 'index($0,v)==1{f=1;next} /^## /{if(f)exit} f' src/CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md; fi

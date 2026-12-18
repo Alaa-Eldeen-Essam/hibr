@@ -8,7 +8,7 @@ import { LineText } from "../components/LineText";
 import { RecommendDialog } from "../components/RecommendDialog";
 import { PromptButton } from "../components/PromptButton";
 import type { Ctx } from "../App";
-import { langName } from "../languages";
+import { langName, saveLangs, savedLangs } from "../languages";
 
 export interface DocState { file: File | null; preview: Preview | null; result: OcrResult | null }
 
@@ -28,7 +28,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [engine, setEngine] = useState("auto");
   /** Languages no installed engine reads: shows what to download. */
   const [need, setNeed] = useState<string[] | null>(null);
-  const [langs, setLangs] = useState<string[]>(["ar", "en"]);
+  const [langs, setLangs] = useState<string[]>(savedLangs);
   const [refine, setRefine] = useState(false);
   const [layout, setLayout] = useState(false);
   const hasLayout = ctx.models.some((m) => m.name === "paddle-layout");
@@ -220,7 +220,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
         )}
         <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
         <PromptButton engine={engine} engines={ctx.engines} toast={ctx.toast} />
-        <LangPicker value={langs} onChange={setLangs} />
+        <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
         <label className="toggle" title="Re-read lines with numbers from enhanced crops (slower, fixes digits)">
           <input type="checkbox" checked={refine} onChange={(e) => setRefine(e.target.checked)} /> Refine numbers
         </label>
