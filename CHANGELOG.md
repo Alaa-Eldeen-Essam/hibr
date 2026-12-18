@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.4 (18 Dec 2026)
+
+- Settings: each cloud provider's model is chosen from a searchable list in the app's own style (display name and
+  id, the model in use and Hibr's default first, models that cannot read a page such as speech, embedding or
+  agent models last), or any typed name; it replaces the browser's plain suggestion list.
+- README: the main screenshot shows the bilingual Arabic and English invoice again, taken in the current app.
+
 ## 0.4.3 (18 Dec 2026)
 
 - Fixed: the desktop app showed "0 models" when the models folder held Paddle or EasyOCR models, because listing

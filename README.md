@@ -16,7 +16,7 @@
 
 > Status: early preview. Expect breaking changes; see the [CHANGELOG](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md) for what each version added.
 
-<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app: a French invoice read, one line fixed by hand and the table read again as a real table" width="900"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
 
 Hibr works like Ollama, but for OCR: pull a model, run it on your own computer, and compare it with others.¹
 It gives every OCR engine one interface. Install the engines you want, then read images and PDFs with any of them
@@ -393,7 +393,6 @@ Planned next, roughly in this order. Ideas and pull requests are welcome in
 | **Benchmarks for the newer models** | Scores for `lighton-ocr`, `glm-ocr`, `dots-ocr` and the others, so `auto` can use them with evidence. |
 | **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
 | **Verified engines** | Each engine marked as tested by Hibr, checked against its docs, or community, with its benchmark score. |
-| **Code-signed installers** | Free signing for open-source projects (SignPath) once Hibr qualifies. |
 
 ## Licence
 
