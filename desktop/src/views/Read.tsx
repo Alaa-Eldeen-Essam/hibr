@@ -5,6 +5,7 @@ import { EngineSelect } from "../components/EngineSelect";
 import { LangPicker } from "../components/LangPicker";
 import { IconCopy, IconPlay, IconSave, IconUpload } from "../components/icons";
 import { LineText } from "../components/LineText";
+import { RecommendDialog } from "../components/RecommendDialog";
 import type { Ctx } from "../App";
 import { langName } from "../languages";
 
@@ -24,6 +25,8 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d: DocState) => void }) {
   const [engine, setEngine] = useState("auto");
+  /** Languages no installed engine reads: shows what to download. */
+  const [need, setNeed] = useState<string[] | null>(null);
   const [langs, setLangs] = useState<string[]>(["ar", "en"]);
   const [refine, setRefine] = useState(false);
   const [layout, setLayout] = useState(false);
@@ -75,7 +78,9 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
       setDoc({ file, preview, result });
       ctx.toast(`Read ${result.pages.length} page(s) with ${result.engine} in ${result.seconds.toFixed(1)} s`);
     } catch (e) {
-      setError(e as ApiError);
+      const noEngine = (e as ApiError).noEngine;
+      if (noEngine) setNeed(noEngine);
+      else setError(e as ApiError);
     } finally {
       setBusy(false);
     }
@@ -228,6 +233,10 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
         </button>
       </div>
 
+      {need && (
+        <RecommendDialog langs={need} onClose={() => setNeed(null)} onBrowse={() => { setNeed(null); ctx.go("models"); }}
+                         onReady={async () => { setNeed(null); await ctx.refresh(); run(); }} />
+      )}
       <div className="content">
         {unread.length > 0 && (
           <div className="banner info">

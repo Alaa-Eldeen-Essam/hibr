@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.5 (18 Dec 2026)
+
+- First scan: when no installed engine reads the chosen languages, the app shows the recommended model, why, each
+  download with its size, the hardware it wants and anything else it needs (a Python package, Tesseract), and
+  downloads only after you click; then it reads the file. `hibr run` and `hibr batch` ask the same way in the
+  terminal. New `GET /api/recommend`; `/api/ocr` answers 424 with `no_engine` and the languages.
+- Fixed: links in the app (user guide, API docs, issues, "Get a key") did not open; the app was allowed to open
+  links but not given the web addresses it may open.
+- Fixed: `hibr pull llama.cpp` failed since llama.cpp's v1.2.0 release, which has no binaries; Hibr now follows
+  the release to the nightly build it names.
+- README: `pip install hibr` on its own, and what it can already read.
+
 ## 0.2.4 (18 Dec 2026)
 
 - Model cards in the app show what each model reads (languages, with the full list one click away), whether it

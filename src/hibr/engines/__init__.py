@@ -33,7 +33,7 @@ AUTO_RULES = {
     "cjk": [("paddle", "most accurate on Japanese forms; built for Chinese, Japanese and Korean"), ("rapidocr", "fast Chinese and English on CPU"),
             ("easyocr", "reads CJK and mixed scripts"), ("surya", "reads 90+ languages"),
             ("tesseract", "reads 100+ languages")],
-    "other": [("paddle", "reads 80+ languages"), ("easyocr", "reads 80+ languages, mixed scripts in one pass"),
+    "other": [("paddle", "reads 110 languages"), ("easyocr", "reads 80+ languages, mixed scripts in one pass"),
               ("surya", "reads 90+ languages"), ("tesseract", "reads 100+ languages")],
 }
 

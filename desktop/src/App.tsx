@@ -22,6 +22,8 @@ export interface Ctx {
   home: string | null;
   refresh: () => void;
   pull: (name: string) => void;
+  /** Switch to another view (Read, Models, ...). */
+  go: (view: View) => void;
   toast: (msg: string) => void;
   saveSettings: (s: Settings) => void;
 }
@@ -90,6 +92,7 @@ export default function App() {
   const ctx: Ctx = {
     engines, models, modelServer, settings, server, serverError, version, home, refresh, toast,
     pull: (name) => setPulling(name),
+    go: setView,
     saveSettings: (s) => { localStorage.setItem("hibr.settings", JSON.stringify(s)); setSettings(s); boot(s); },
   };
 

@@ -28,9 +28,15 @@ You need Python 3.10 or newer.
 **1. Install Hibr.** The words in brackets are optional parts ("extras"); list the ones you want, separated by commas.
 
 ```bash
+pip install hibr                          # just Hibr: the CLI and Python library, no engine packages
+pip install "hibr[server,pdf]"            # the same, plus what the desktop app needs and PDF export
+pip install "hibr[rapidocr,server,pdf]"   # or add one engine
 pip install "hibr[all,server,pdf]"        # everything: every local engine, the desktop app's backend, PDF export
-pip install "hibr[rapidocr,server,pdf]"   # or a small install with one engine
 ```
+
+Plain `hibr` already reads with `nuqta` (Arabic and English, after `hibr pull llama.cpp` and `hibr pull nuqta`), the
+cloud engines `gemini`, `mistral`, `openai` and `openrouter` (with your key), and your own model server. Add an
+engine's extra later whenever you want it.
 
 | Extra | What it adds |
 |---|---|
@@ -67,6 +73,8 @@ tables, and right-to-left lines stay right to left.
 
 - **Read:** hover a line to see its box. The footer says which engine `auto` chose and why, and how many lines have
   low confidence; click that count to jump to each one.
+- **First scan:** if no installed engine reads your languages, Hibr shows the model it recommends for them, why, each
+  download and its size, the hardware it wants and anything else it needs, and downloads only when you click.
 - **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
   area again with another engine, correct the result, and replace the old lines.
 - **Save** as text, Markdown, JSON with boxes, or a **searchable PDF**; your edits are kept in every format.
@@ -142,6 +150,10 @@ Hibr never downloads a model silently. `hibr pull` lists the files, sizes and so
 after download, and reuses copies that already exist on disk (for example an existing Hugging Face or PaddleX
 cache) instead of downloading them again.
 
+**First run:** when `hibr run` (or `hibr batch`) finds no installed engine for your languages, it names the
+recommended model, why, its download size and what else it needs, and asks before downloading; then it reads the
+file. Without a terminal to ask in, it prints the `hibr pull` commands instead.
+
 ## REST API
 
 ```bash
@@ -157,6 +169,7 @@ curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/oc
 | `POST /api/compare` | Several engines on the same file |
 | `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
+| `GET /api/recommend?langs=ar,en` | What to download when no engine reads these languages (`/api/ocr` answers 424 with `no_engine`) |
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
 | `DELETE /api/models/{name}` | Delete a model |
 

@@ -23,8 +23,17 @@ export interface Preview { page_count: number; pages: PreviewPage[] }
 export interface CompareRow { engine: string; text?: string; seconds?: number; error?: string; pages?: Page[] }
 export interface PullEvent { status: string; file?: string; completed?: number | null; total?: number | null; error?: string; name?: string; size?: number }
 
+export interface Recommendation {
+  engine: string; reason: string; models: string[]; pip: string | null; system: string | null;
+  hardware: string; licence: string; downloads: { name: string; bytes: number | null }[]; error?: string;
+}
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public info: Record<string, unknown> = {}) { super(message); }
+  /** "auto" found no installed engine: the languages to recommend a download for. */
+  get noEngine(): string[] | null {
+    return this.status === 424 && this.info.no_engine ? (this.info.langs as string[]) : null;
+  }
   /** "hibr pull nuqta" -> "nuqta" when the server says a model is missing. */
   get missingModel(): string | null {
     const m = this.status === 424 ? /hibr pull (\S+)/.exec(this.message) : null;
@@ -43,8 +52,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, "The Hibr engine is not running.");
   }
   if (!r.ok) {
-    let detail = r.statusText;
+    let detail: unknown = r.statusText;
     try { detail = (await r.json()).detail ?? detail; } catch { /* not JSON */ }
+    if (detail && typeof detail === "object" && "message" in detail)
+      throw new ApiError(r.status, String((detail as { message: unknown }).message), detail as Record<string, unknown>);
     throw new ApiError(r.status, typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   const type = r.headers.get("content-type") ?? "";
@@ -63,6 +74,7 @@ export const api = {
   engines: () => call<EngineInfo[]>("/api/engines"),
   models: () => call<ModelInfo[]>("/api/models"),
   catalog: () => call<CatalogItem[]>("/api/catalog"),
+  recommend: (langs: string[]) => call<Recommendation>(`/api/recommend?langs=${encodeURIComponent(langs.join(","))}`),
   keys: () => call<KeyStatus[]>("/api/keys"),
   setKey: (provider: string, key: string) => call<{ masked: string }>(`/api/keys/${provider}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) }),

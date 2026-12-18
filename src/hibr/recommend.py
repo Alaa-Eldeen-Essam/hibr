@@ -1,0 +1,65 @@
+"""What to download when no installed engine reads the chosen languages.
+
+`recommend()` follows the same order as "auto" and picks the first engine that only needs model downloads (its
+Python package is already installed), so the app can fetch it in one click. When every engine needs a package,
+it returns the best one with the pip command to run first.
+"""
+from __future__ import annotations
+
+from . import config
+from .engines import ENGINES, auto_order
+from .support import CARD_INFO, ENGINE_LANGUAGES
+
+
+def models_for(engine: str, langs: list[str]) -> list[str]:
+    """The catalog names an engine needs for these languages, in download order."""
+    others = [l for l in langs if l != "en"]
+    return {
+        "nuqta": ["llama.cpp", "nuqta"],
+        "surya": ["llama.cpp", "surya"],
+        "paddle": [f"paddle:{others[0] if others else 'en'}"],
+        "easyocr": ["easyocr:" + ",".join(langs)],
+        "tesseract": ["tesseract:" + "+".join(langs)],
+        "doctr": ["doctr"],
+    }.get(engine, [])
+
+
+def _card(engine: str) -> dict:
+    return CARD_INFO.get({"paddle": "paddle:<lang>", "easyocr": "easyocr:<langs>",
+                          "tesseract": "tesseract:<langs>"}.get(engine, engine), {})
+
+
+def recommend(langs: list[str], gpu: bool | None = None) -> dict | None:
+    """{engine, reason, models (still to download), pip (extra to install or None), system (other program or None),
+    hardware, licence}; None when no engine reads these languages."""
+    from .registry.catalog import resolve
+
+    gpu = config.has_gpu() if gpu is None else gpu
+    options = []
+    for name, why in auto_order(langs, gpu):
+        cls = ENGINES[name]
+        known = ENGINE_LANGUAGES.get(name)
+        if cls.cloud or not all(cls.supports(l) and (known is None or l in known) for l in langs):
+            continue
+        if name == "paddle" and len([l for l in langs if l != "en"]) > 1:
+            continue  # one script per Paddle pack
+        missing = [m for m in models_for(name, langs) if not resolve(m).installed()]
+        system = None
+        if name == "tesseract" and not config.tesseract_binary():
+            system = "Tesseract 5 (https://github.com/UB-Mannheim/tesseract/wiki, brew install tesseract, " \
+                     "or apt install tesseract-ocr)"
+        options.append(dict(engine=name, reason=why, models=missing, pip=None if cls.available() else name,
+                            system=system, hardware=_card(name).get("hardware", "CPU"), licence=cls.licence))
+    ready = [o for o in options if not o["pip"] and not o["system"]]
+    return (ready or options or [None])[0]
+
+
+def download_sizes(models: list[str]) -> list[dict]:
+    """[{name, bytes}] still to download for each model (asks the model sources: needs the network)."""
+    from .registry.catalog import resolve
+
+    out = []
+    for name in models:
+        specs = resolve(name).specs()
+        out.append({"name": name, "bytes": sum(s.size or 0 for s in specs if not s.exists() and not s.local_source())})
+    return out

@@ -6,7 +6,7 @@ from typing import Iterable
 
 from . import languages
 from .engines import ENGINES, Engine, auto_order
-from .errors import HibrError
+from .errors import HibrError, NoEngine
 from .inputs import Source, load_pages
 from .postprocess.digits import RefineOptions, normalize_page, refine_numeric_lines
 from .result import Page, Result
@@ -59,7 +59,7 @@ class OCR:
                 continue
             self.auto_reason = why
             return engine
-        raise HibrError(f"No installed engine reads {self.langs}.\n" + "\n".join(errors))
+        raise NoEngine(self.langs, "\n".join(errors))
 
     @property
     def name(self) -> str:

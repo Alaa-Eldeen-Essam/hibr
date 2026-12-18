@@ -62,6 +62,10 @@ def catalog():
 def pull(name: str = typer.Argument(..., help="e.g. nuqta, surya, paddle:ar, easyocr:ar,en, tesseract:fr"),
          yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask before downloading.")):
     """Download a model. Shows every file and its size first."""
+    _pull(name, yes)
+
+
+def _pull(name: str, yes: bool = False):
     from .errors import HibrError
     from .registry.catalog import resolve
     from .registry.download import fetch
@@ -107,6 +111,52 @@ def pull(name: str = typer.Argument(..., help="e.g. nuqta, surya, paddle:ar, eas
             progress.update(task, completed=s.size or 1, total=s.size or 1, description=f"{s.dest.name} ({how})")
     pkg.post_install()
     console.print(f"[green]✓[/] {pkg.name} installed ({_gb(pkg.disk_size())}) in {getattr(pkg, 'dir', pkg.paths()[0].parent)}")
+
+
+def _ocr(model: str, **kw):
+    """OCR(model, **kw); when "auto" finds no engine, offer the recommended download (asks first), then retry."""
+    from .errors import NoEngine
+    from .ocr import OCR
+
+    try:
+        with err.status("Loading engine ..."):
+            return OCR(model, **kw)
+    except NoEngine as e:
+        _offer_download(e.langs)
+        with err.status("Loading engine ..."):
+            return OCR(model, **kw)
+
+
+def _offer_download(langs: list[str]):
+    from .recommend import download_sizes, recommend
+    from .support import name
+
+    rec = recommend(langs)
+    if rec is None:
+        _fail(f"No engine reads {', '.join(map(name, langs))}. See: hibr engines")
+    err.print(f"No engine for [bold]{', '.join(map(name, langs))}[/] is ready yet.")
+    err.print(f"Recommended: [cyan]{rec['engine']}[/]: {rec['reason']}")
+    err.print(f"Runs on: {rec['hardware'] or 'CPU'} · Licence: {rec['licence']}")
+    if rec["pip"]:
+        err.print(f"It needs its Python package first: [cyan]pip install \"hibr[{rec['pip']}]\"[/]"
+                  + (f", then [cyan]hibr pull {rec['models'][0]}[/]" if rec["models"] else ""))
+    if rec["system"]:
+        err.print(f"It also needs the program {rec['system']}")
+    if rec["pip"] or rec["system"]:
+        raise typer.Exit(1)
+    try:
+        with err.status("Checking download sizes ..."):
+            sizes = download_sizes(rec["models"])
+    except Exception as e:  # network
+        _fail(f"Could not reach the model source: {e}")
+    total = sum(s["bytes"] for s in sizes)
+    err.print("Downloads: " + ", ".join(f"{s['name']} {_gb(s['bytes'])}" for s in sizes) + f" (total {_gb(total)})")
+    if not sys.stdin.isatty():
+        _fail("Download it first: " + " && ".join(f"hibr pull {m}" for m in rec["models"]))
+    if not typer.confirm(f"Download {_gb(total)} now and continue?", default=True):
+        raise typer.Exit(1)
+    for m in rec["models"]:
+        _pull(m, yes=True)
 
 
 @app.command("list")
@@ -211,8 +261,7 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
     if fmt == "pdf" and not out:
         _fail("--format pdf needs --out file.pdf")
     try:
-        with err.status("Loading engine ..."):
-            ocr = OCR(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device, keep_raw=raw)
+        ocr = _ocr(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device, keep_raw=raw)
         if ocr.auto_reason:
             err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
         with err.status(f"Reading with {ocr.name} ..."):
@@ -222,6 +271,8 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
             result = ocr.read_images(images)
     except HibrError as e:
         _fail(str(e))
+    except typer.Exit:
+        raise
     except Exception as e:  # an engine crashed: one readable line, not a traceback
         _fail(f"{model} failed: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
     if fmt == "pdf":
@@ -275,8 +326,7 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
     if not files:
         _fail(f"No images or PDFs in {folder}")
     try:
-        with err.status("Loading engine ..."):
-            ocr = OCR(model, langs=lang, layout=layout, device=device)
+        ocr = _ocr(model, langs=lang, layout=layout, device=device)
     except HibrError as e:
         _fail(str(e))
     if ocr.auto_reason:

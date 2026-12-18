@@ -27,7 +27,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from . import __version__, config
-from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, UnsupportedLanguage
+from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, NoEngine, UnsupportedLanguage
 from .inputs import load_pages
 from .result import Line, Page, Result
 from .ocr import OCR, list_engines
@@ -57,6 +57,8 @@ def _engine(name: str, langs: str, device: str) -> tuple[OCR, threading.Lock]:
 
 
 def _http_error(e: Exception) -> HTTPException:
+    if isinstance(e, NoEngine):  # nothing reads these languages yet: the app asks GET /api/recommend what to get
+        return HTTPException(424, {"message": str(e), "no_engine": True, "langs": e.langs})
     if isinstance(e, (ModelNotInstalled, EngineNotInstalled)):
         return HTTPException(424, str(e))  # a model or engine must be installed first
     if isinstance(e, UnsupportedLanguage):
@@ -96,6 +98,23 @@ def version():
 @app.get("/api/engines")
 def engines():
     return list_engines()
+
+
+@app.get("/api/recommend")
+def recommend_download(langs: str = "en"):
+    """What to download so "auto" can read these languages: engine, why, models with sizes, and anything else it
+    needs (a pip package, another program). Asks the model sources for sizes, so it needs the network."""
+    from . import languages
+    from .recommend import download_sizes, recommend
+
+    rec = recommend(languages.normalize(langs))
+    if rec is None:
+        raise HTTPException(404, "No engine reads these languages")
+    try:
+        rec["downloads"] = download_sizes(rec["models"])
+    except Exception as e:  # offline: still say what to get
+        rec["downloads"], rec["error"] = [{"name": m, "bytes": None} for m in rec["models"]], str(e)
+    return rec
 
 
 @app.get("/api/catalog")

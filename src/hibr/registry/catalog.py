@@ -9,6 +9,7 @@ import glob
 import os
 import platform
 import shutil
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,11 +137,18 @@ class LlamaCppPackage(Package):
         return "bin-ubuntu-vulkan-arm64.tar.gz" if arm else "bin-ubuntu-vulkan-x64.tar.gz"
 
     def specs(self):
-        release = http_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")
+        api = "https://api.github.com/repos/ggml-org/llama.cpp/releases"
+        release = http_json(f"{api}/latest")
         suffix = self._asset_suffix()
         asset = next((a for a in release["assets"] if a["name"].endswith(suffix)), None)
+        nightly = re.search(r"releases/tag/(b\d+)", release.get("body") or "")
+        if asset is None and nightly:  # versioned releases (v1.x) link to the nightly build that has the binaries
+            release = http_json(f"{api}/tags/{nightly.group(1)}")
+            asset = next((a for a in release["assets"] if a["name"].endswith(suffix)), None)
         if asset is None:
-            raise HibrError(f"No llama.cpp build '{suffix}' in release {release['tag_name']}")
+            raise HibrError(f"No llama.cpp build '{suffix}' in release {release['tag_name']}"
+                            + (" (llama.cpp no longer publishes Intel Mac builds; use an Apple silicon Mac or "
+                               "your own model server)" if suffix == "bin-macos-x64.tar.gz" else ""))
         digest = (asset.get("digest") or "").removeprefix("sha256:") or None
         self._tag = release["tag_name"]
         return [FileSpec(self.dir / "_download" / asset["name"], asset["browser_download_url"],
