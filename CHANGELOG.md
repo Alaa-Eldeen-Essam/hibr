@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.2 (18 Dec 2026)
+
+- Searchable PDF: Arabic and mixed Arabic-English text now copies and searches in the right order in Chrome, Edge
+  and other pdfium-based viewers. Words are placed one by one, each row gets the direction pdfium will read it in,
+  and an English and an Arabic line on the same row are handled together. On the sample invoice every line now
+  copies and searches intact (before: Arabic phrases came out with their words reversed).
+- The app shows an error when a file cannot be saved, instead of doing nothing.
+- README: live version badges instead of a fixed version number; full links so the PyPI page works; every desktop
+  feature listed; Install section points to the installers for all three systems; CONTRIBUTING asks for docs with
+  every change.
+
 ## 0.2.1 (18 Dec 2026)
 
 - Edit the text: double-click a line (or ✎) to fix it; Enter saves, Esc cancels, an empty line deletes it. The text

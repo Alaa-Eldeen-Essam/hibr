@@ -46,11 +46,13 @@ def test_merge_rows_orders_arabic_right_to_left():
     assert merged[1].bbox == (20, 120, 560, 160)
 
 
-def test_visual_order_for_pdf():
-    from hibr.pdf import visual_order
+def test_pdf_word_runs():
+    from hibr.pdf import word_runs
 
-    assert visual_order("Invoice 117") == "Invoice 117"
-    assert visual_order("رقم ١١٧ جنيه") == "هينج ١١٧ مقر"  # Arabic runs reversed, numbers kept
+    assert word_runs("Invoice 117") == [("Invoice", False), ("117", False)]
+    # Arabic words are stored with their letters reversed (pdfium reads them back); digits and Latin keep order
+    assert word_runs("رقم ١١٧ جنيه A4") == [("مقر", True), ("١١٧", False), ("هينج", True), ("4A", False)]
+    assert word_runs("A4 paper دفتر") == [("A4", False), ("paper", False), ("رتفد", True)]  # LTR row: as written
 
 
 def test_table_html_keeps_cells_apart():

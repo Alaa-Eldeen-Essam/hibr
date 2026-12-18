@@ -21,9 +21,13 @@ Desktop app: `cd desktop && npm install && npx tauri dev`.
 3. If it needs model files, add a package to `hibr/registry/catalog.py` so `hibr pull` can show its files and sizes
    before downloading. Engines must never download models on their own.
 4. Add a test in `tests/test_engines.py` (marked `slow`).
+5. Add it to the engines table in `README.md` and to `CHANGELOG.md`.
 
 ## Rules of thumb
 
 - Models are never downloaded silently; every download goes through `hibr pull`.
 - Cloud engines are never used by `auto`.
 - Report only measured numbers in docs and pull requests.
+- Docs ship with the change: update `README.md` (it is also the page on PyPI, so use full links, not relative ones)
+  and add a line to `CHANGELOG.md` in the same pull request. Never write a version number into the README text; the
+  badges show it.

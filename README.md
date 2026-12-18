@@ -7,7 +7,14 @@
 
 <p align="center"><b>Pull, run and compare OCR models locally, in every language.</b></p>
 
-> Status: early preview (0.1). Expect breaking changes.
+<p align="center">
+  <a href="https://pypi.org/project/hibr/"><img src="https://img.shields.io/pypi/v/hibr?label=PyPI" alt="PyPI version"></a>
+  <a href="https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest"><img src="https://img.shields.io/github/v/release/Alaa-Eldeen-Essam/hibr?include_prereleases&label=desktop%20app" alt="Desktop app release"></a>
+  <a href="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml"><img src="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Apache-2.0"></a>
+</p>
+
+> Status: early preview. Expect breaking changes; see the [CHANGELOG](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md) for what each version added.
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
 
@@ -23,21 +30,30 @@ hibr pull llama.cpp && hibr pull nuqta      # models download only when you pull
 hibr run scan.pdf -l ar,en
 ```
 
-Windows desktop app: download `Hibr_x.y.z_x64-setup.exe` from the Releases page (about 3 MB). It needs the
-engine above; it finds `hibr` on PATH or in a conda env named `ocrhub`, or you set the path in Settings.
+The desktop app for Windows, macOS and Linux is on the
+[Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest) page; see [Desktop app](#desktop-app) below.
 
 ## Desktop app
 
-Drop a scan, photo or PDF; Hibr draws what it found on the page and lists the text next to it. Hover a line to see
-its box. Double-click a line to fix it, or drag a box over the page to read that area again with another engine. Tables become real tables, and right-to-left lines stay right to left. Save the result as text, Markdown,
-JSON with boxes, or a **searchable PDF**.
+Drop a scan, photo or PDF; Hibr draws what it found on the page and lists the text next to it. Tables become real
+tables, and right-to-left lines stay right to left.
+
+- **Read:** hover a line to see its box. The footer says which engine `auto` chose and why, and how many lines have
+  low confidence; click that count to jump to each one.
+- **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
+  area again with another engine, correct the result, and replace the old lines.
+- **Save** as text, Markdown, JSON with boxes, or a **searchable PDF**; your edits are kept in every format.
+- **Compare** several engines on the same page, side by side.
+- **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file.
+- **Models:** see the download plan, pull and delete models. **Settings:** models folder, engine path and cloud keys.
+  Cloud engines ask before the first page leaves your computer.
 
 | Compare engines on the same page | Pull and manage models | Light theme |
 |---|---|---|
 | ![Compare](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/compare.png) | ![Models](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/models.png) | ![Light theme](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read-light.png) |
 
-The app is a small native window (Tauri, about 9 MB). It starts the Hibr engine (`hibr serve`) in the background
-and stops it when you close the window.
+The app is a small native window (Tauri; the Windows installer is about 3 MB). It starts the Hibr engine
+(`hibr serve`) in the background and stops it when you close the window.
 
 **Install:** first `pip install "hibr[all,server,pdf]"`, then download the app for your system from
 [Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest):
@@ -74,7 +90,11 @@ hibr list                             # installed models
 hibr run invoice.pdf -l ar,en         # best installed engine for the languages (and says why it chose it)
 hibr run scan.png -m surya -f md      # pick the engine and the output format
 hibr batch ./scans -r -f md           # every image and PDF in a folder; skips files already done
+hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the provider's own response
 hibr compare scan.png -m surya,nuqta,tesseract -l ar,en
+hibr engines                          # every engine, installed or not, with its licence
+hibr key set gemini                   # a cloud key, typed without echo (also: hibr key list, hibr key rm)
+hibr serve                            # the REST API below
 hibr rm nuqta
 ```
 
@@ -99,6 +119,11 @@ curl -F file=@scan.pdf -F langs=ar,en -F format=pdf http://127.0.0.1:8765/api/oc
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
 | `DELETE /api/models/{name}` | Delete a model |
 
+Searchable PDFs keep the page image and add an invisible text layer on the OCR boxes. Arabic and mixed
+Arabic-English text copies and searches in the right order in Chrome, Edge and other pdfium-based viewers (tested in
+`tests/test_pdf.py`); other PDF readers can order right-to-left text differently, so when you need the exact text in
+code, use the JSON or text output.
+
 Engines stay loaded between requests: in a local test, Surya took 11.5 s on the first request and 0.65 s on the
 second. The API listens on 127.0.0.1 by default and has no authentication.
 
@@ -114,7 +139,7 @@ print(result.to_json())      # lines with boxes and confidences
 ```
 
 `OCR("auto", langs="ar")` picks the best installed engine for the script (Arabic, Latin, CJK or other) and the
-hardware, following the [benchmark](docs/benchmark.md); `ocr.auto_reason` says why. It never picks a cloud engine.
+hardware, following the [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md); `ocr.auto_reason` says why. It never picks a cloud engine.
 `OCR(..., keep_raw=True)` keeps each cloud provider's own response in `page.raw`, and
 `ocr.read_region(image, (x1, y1, x2, y2))` re-reads one area of a page.
 
@@ -134,14 +159,14 @@ hardware, following the [benchmark](docs/benchmark.md); `ocr.auto_reason` says w
 | `claude` ☁ | Anthropic Claude with your API key (`pip install hibr[claude]`): lines with pixel boxes and labels (default `claude-opus-5-5`, any other with `claude:<model>`) | Anthropic API terms |
 | `openai` ☁ | OpenAI with your API key: any GPT vision model (default `gpt-6.1-terra`, e.g. `openai:gpt-6-luna`) | OpenAI API terms |
 | `openrouter` ☁ | Hundreds of vision models from one OpenRouter key: `openrouter:x-ai/grok-4.7`, `openrouter:qwen/qwen4-max`, … | OpenRouter and model terms |
-| `server` | Your own OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp): `server:<model>`, URL in `HIBR_SERVER_URL` (default Ollama) | the model's licence |
+| `server` | Your own OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp): `server:<model>`, URL in `HIBR_SERVER_URL` (default Ollama), optional key in `HIBR_SERVER_KEY`. CLI, API and Python for now | the model's licence |
 | `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`). Any Mistral vision chat model reads lines with boxes like Gemini: `mistral:mistral-medium-latest`, `mistral:mistral-small-latest`, `mistral:ministral-8b-latest` | Mistral API terms |
 
 ☁ Cloud engines upload the page to the provider and may cost money. Hibr never picks them on its own (`auto` is
 always local); add a key with `hibr key set <provider>` or in the app's Settings, or set `GEMINI_API_KEY`,
 `MISTRAL_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`.
 
-Models are stored in `HIBR_HOME` (default `~/.hibr`).
+Models are stored in `HIBR_HOME` (default `~/.hibr`); in the desktop app, set it under Settings → Models folder.
 
 **Layout for every engine:** `hibr pull paddle-layout`, then `hibr run scan.pdf --layout` (or the Layout switch in
 the app). PP-DocLayoutV3 labels titles, headers, tables and figures, and puts the lines in reading order; pages that
@@ -154,7 +179,7 @@ Hibr grew out of the earlier experiments in
 
 Samples from the KITAB-Bench OCR track (Arabic) and FUNSD (English forms), run on one laptop (RTX 3060).
 Character error rate (CER), lower is better; word F1, higher is better. Full tables, times and method:
-[docs/benchmark.md](docs/benchmark.md).
+[docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md).
 
 | Engine | Arabic books (CER) | Arabic lines (CER) | Arabic slides (CER) | English forms (word F1) |
 |---|---|---|---|---|

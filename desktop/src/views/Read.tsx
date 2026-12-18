@@ -183,15 +183,19 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const stem = doc.file?.name.replace(/\.[^.]+$/, "") ?? "document";
   async function save(kind: "txt" | "md" | "json" | "pdf") {
     if (!doc.result || !doc.file) return;
-    let blob: Blob;
-    if (kind === "pdf") {
-      ctx.toast("Building a searchable PDF …");
-      blob = await api.pdfFromResult(doc.file, doc.file.name, doc.result);
-    } else {
-      const body = kind === "txt" ? doc.result.text : kind === "md" ? doc.result.markdown : JSON.stringify(doc.result, null, 2);
-      blob = new Blob([body], { type: "text/plain;charset=utf-8" });
+    try {
+      let blob: Blob;
+      if (kind === "pdf") {
+        ctx.toast("Building a searchable PDF …");
+        blob = await api.pdfFromResult(doc.file, doc.file.name, doc.result);
+      } else {
+        const body = kind === "txt" ? doc.result.text : kind === "md" ? doc.result.markdown : JSON.stringify(doc.result, null, 2);
+        blob = new Blob([body], { type: "text/plain;charset=utf-8" });
+      }
+      if (await saveFile(`${stem}.${kind === "pdf" ? "ocr.pdf" : kind}`, blob, kind.toUpperCase(), kind)) ctx.toast("Saved");
+    } catch (e) {
+      setError(e instanceof ApiError ? e : new ApiError(0, `Could not save: ${e}`));
     }
-    if (await saveFile(`${stem}.${kind === "pdf" ? "ocr.pdf" : kind}`, blob, kind.toUpperCase(), kind)) ctx.toast("Saved");
   }
 
   return (

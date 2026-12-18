@@ -9,28 +9,50 @@ from pathlib import Path
 from PIL import Image
 
 from .errors import HibrError
-from .languages import is_rtl_text
 from .result import Result
 
-# Runs that keep left-to-right order inside a right-to-left line: Latin words and numbers (incl. Arabic-Indic digits).
-_LTR_RUN = re.compile(r"[A-Za-z0-9\u0660-\u0669\u06f0-\u06f9\u00c0-\u024f]+(?:[.,:/\-][A-Za-z0-9\u0660-\u0669\u06f0-\u06f9]+)*")
+# Arabic-script letters (and the marks and punctuation that go with them); digits are not included on purpose.
+_RTL_LETTERS = re.compile(r"[\u0590-\u05ff\u0600-\u065f\u066b-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]")
+_DIGITS = re.compile(r"[0-9\u0660-\u0669\u06f0-\u06f9]")
 
 
-def visual_order(text: str) -> str:
-    """Logical -> visual order for one right-to-left line (a minimal Unicode bidi for invisible text).
+_RTL_RUN = re.compile(r"[\u0590-\u05ff\u0600-\u065f\u066e-\u06d3\u06d5-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]+")
+_LTR_RUN = re.compile(r"[A-Za-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff]+")
 
-    PDF viewers rebuild Arabic and Hebrew by reading glyphs right to left, so the text layer must be laid out
-    in visual order or search and copy return the words reversed. LTR runs (numbers, Latin) keep their order.
+
+def rtl_row(text: str) -> bool:
+    """How pdfium decides a row's direction (measured): right to left only when it has more runs of right-to-left
+    letters than runs of left-to-right letters; a tie reads left to right. The words must be placed the same way."""
+    return len(_RTL_RUN.findall(text)) > len(_LTR_RUN.findall(text))
+
+
+def word_runs(text: str, rtl: bool | None = None) -> list[tuple[str, bool]]:
+    """The words of one line as (glyphs to write, is the word right-to-left).
+
+    Chrome, Edge and other pdfium-based viewers rebuild the text of a page from glyph positions and read the letters
+    of a right-to-left word in reverse. So each word is written on its own at its place in the line, and the letters
+    of Arabic, Persian, Hebrew and Urdu words are stored reversed; words with digits keep their order. In a mostly
+    right-to-left row, pdfium also swaps the Latin-letter part and the rest of a mixed word (A4, V2, 0.5mm), so those
+    parts are stored swapped. Measured with pdfium: phrases copy and search in logical order (tests/test_pdf.py).
     """
-    if not is_rtl_text(text):
-        return text
-    out, pos = [], 0
-    for m in _LTR_RUN.finditer(text):
-        out.append(text[pos:m.start()][::-1])
-        out.append(m.group(0))
-        pos = m.end()
-    out.append(text[pos:][::-1])
-    return "".join(reversed(out))
+    rtl = rtl_row(text) if rtl is None else rtl
+    out = []
+    for word in text.split(" "):
+        if not word:
+            continue
+        word_rtl = bool(_RTL_LETTERS.search(word)) and not _DIGITS.search(word) and not re.search(r"[A-Za-z]", word)
+        if word_rtl and rtl:
+            glyphs = word[::-1]
+        elif word_rtl:  # in a left-to-right row pdfium keeps edge punctuation where it is (العميل: stays العميل:)
+            lead, core, trail = re.match(r"^(\W*)(.*?)(\W*)$", word).groups()
+            glyphs = lead + core[::-1] + trail
+        elif rtl and re.search(r"[A-Za-z]", word) and re.search(r"[^A-Za-z]", word):
+            glyphs = "".join(reversed(re.findall(r"[A-Za-z]+|[^A-Za-z]+", word)))
+        else:
+            glyphs = word
+        out.append((glyphs, word_rtl))
+    return out
+
 
 # Invisible text only needs a font that maps every character; glyph shapes never show.
 _FONT_CANDIDATES = [
@@ -56,6 +78,49 @@ def _font() -> str:
     raise HibrError("No Unicode TrueType font found for the PDF text layer; set HIBR_PDF_FONT to a .ttf file")
 
 
+def _row_directions(rows: list[tuple]) -> list[bool]:
+    """One direction per drawn row. pdfium joins rows that sit side by side (an English and an Arabic line on the
+    same baseline) and reads the joined row in one direction, so all of them are placed with that direction."""
+    groups: list[list[int]] = []
+    for i, (_, _, _, y1, y2, _) in enumerate(rows):
+        for g in groups:
+            gy1, gy2 = min(rows[j][3] for j in g), max(rows[j][4] for j in g)
+            if min(y2, gy2) - max(y1, gy1) > 0.5 * min(y2 - y1, gy2 - gy1):
+                g.append(i)
+                break
+        else:
+            groups.append([i])
+    out = [False] * len(rows)
+    for g in groups:
+        rtl = rtl_row(" ".join(rows[j][0] for j in g))
+        for j in g:
+            out[j] = rtl
+    return out
+
+
+def _draw_words(text, pdf, font: str, row: str, x1: float, x2: float, base: float, size: float, fit: bool,
+                rtl: bool) -> None:
+    """Write one row word by word across x1..x2: left to right, or right to left for a right-to-left row."""
+    runs = word_runs(row, rtl)
+    if not runs:
+        return
+    space = pdf.stringWidth(" ", font, size)
+    widths = [pdf.stringWidth(g, font, size) for g, _ in runs]
+    natural = sum(widths) + space * (len(runs) - 1)
+    k = (x2 - x1) / natural if fit and natural else 1.0  # stretch to the box so selection matches the image
+    acc = 0.0
+    text.setFont(font, size)
+    for n, ((glyphs, _), width) in enumerate(zip(runs, widths)):
+        x = x1 + acc * k if not rtl else x2 - (acc + width) * k
+        last = n == len(runs) - 1
+        content = glyphs if last else glyphs + " "  # the space keeps words apart for extractors that join runs
+        content_w = width + (0 if last else space)
+        text.setHorizScale(100 * k)
+        text.setTextOrigin(x, base)
+        text.textOut(content)
+        acc += content_w
+
+
 def searchable_pdf(result: Result, images: list[Image.Image], dpi: int = 200) -> bytes:
     try:
         from reportlab.lib.utils import ImageReader
@@ -74,23 +139,19 @@ def searchable_pdf(result: Result, images: list[Image.Image], dpi: int = 200) ->
         text = pdf.beginText()
         text.setTextRenderMode(3)  # invisible
         unboxed_y = h - 12
+        rows = []  # (text, x1, x2, y1, y2, fit) in PDF points, y measured from the top
         for line in page.lines:
-            if not line.text:
-                continue
-            content = visual_order(line.text)
-            if line.bbox:
-                x1, y1, x2, y2 = (v * scale for v in line.bbox)
-                size = max(1.0, (y2 - y1) * 0.8)
-                natural = pdf.stringWidth(content, font, size) or 1
-                text.setFont(font, size)
-                text.setHorizScale(100 * (x2 - x1) / natural)  # stretch to the box so selection matches
-                text.setTextOrigin(x1, h - y2 + (y2 - y1) * 0.2)
-            else:  # engines without boxes (e.g. Nuqta): stack lines from the top, still searchable
-                text.setFont(font, 10)
-                text.setHorizScale(100)
-                text.setTextOrigin(12, unboxed_y)
-                unboxed_y -= 12
-            text.textOut(content)
+            parts = [r for r in line.text.split("\n") if r.strip()]  # a table is one line with several rows
+            for n, row in enumerate(parts):
+                if line.bbox:
+                    x1, y1, x2, y2 = (v * scale for v in line.bbox)
+                    row_h = (y2 - y1) / len(parts)
+                    rows.append((row, x1, x2, y1 + row_h * n, y1 + row_h * (n + 1), True))
+                else:  # engines without boxes (e.g. Nuqta): stack lines from the top, still searchable
+                    rows.append((row, 12.0, w - 12.0, h - unboxed_y - 10, h - unboxed_y + 2, False))
+                    unboxed_y -= 12
+        for (row, x1, x2, y1, y2, fit), rtl in zip(rows, _row_directions(rows)):
+            _draw_words(text, pdf, font, row, x1, x2, h - y2 + (y2 - y1) * 0.2, max(1.0, (y2 - y1) * 0.8), fit, rtl)
         pdf.drawText(text)
         pdf.showPage()
     pdf.save()
