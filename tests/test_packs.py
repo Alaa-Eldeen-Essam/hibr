@@ -36,3 +36,21 @@ def test_status_and_unknown_pack(tmp_path, monkeypatch):
 def test_env_lives_in_the_models_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("HIBR_HOME", str(tmp_path))
     assert packs.env_dir() == tmp_path / "env" and str(packs.env_python()).startswith(str(tmp_path))
+
+
+def test_models_list_without_engine_packs(tmp_path, monkeypatch):
+    """The desktop app ships without paddle and easyocr: their model files must still be listed (this crashed
+    the whole list, so the app showed 0 models)."""
+    import hibr.registry.catalog as cat
+
+    monkeypatch.setenv("HIBR_HOME", str(tmp_path))
+    monkeypatch.setattr(cat, "_has", lambda module: False)
+    rec = tmp_path / "paddle" / "official_models" / "arabic_PP-OCRv5_mobile_rec"
+    rec.mkdir(parents=True)
+    (rec / "inference.json").write_bytes(b"x" * 100)
+    (tmp_path / "easyocr").mkdir()
+    (tmp_path / "easyocr" / "arabic.pth").write_bytes(b"x" * 50)
+    (tmp_path / "easyocr" / "craft_mlt_25k.pth").write_bytes(b"x" * 10)
+    found = {p.name: p for p in cat.installed_packages()}
+    assert found["paddle:ar"].disk_size() == 100 and found["easyocr:arabic"].disk_size() == 50
+    assert "easyocr:craft_mlt_25k" not in found

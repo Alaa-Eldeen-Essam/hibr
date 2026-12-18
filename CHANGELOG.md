@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3 (18 Dec 2026)
+
+- Fixed: the desktop app showed "0 models" when the models folder held Paddle or EasyOCR models, because listing
+  them needs those engines' packages, which the app does not ship. Their files are now listed (with sizes) even
+  without the engine pack.
+
 ## 0.4.2 (18 Dec 2026)
 
 - The release workflow puts each version's CHANGELOG section back on its GitHub release after the installers are

@@ -536,6 +536,32 @@ CATALOG = [
 ]
 
 
+class FilesPackage(Package):
+    """Model files on disk whose engine package is not installed (paddle, easyocr): listed so the user sees them and
+    their size; using them needs the engine pack."""
+
+    def __init__(self, name: str, engine: str, paths: list[Path], description: str, licence: str = "Apache-2.0"):
+        self.name, self.engine, self._paths, self.licence = name, engine, paths, licence
+        self.description = description
+
+    def paths(self):
+        return self._paths
+
+    def disk_size(self):
+        return sum((sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.is_dir() else p.stat().st_size)
+                   for p in self._paths if p.exists())
+
+    def remove(self):
+        for p in self._paths:
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+
+
+def _has(module: str) -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec(module) is not None
+
+
 def installed_packages() -> list[Package]:
     """Scan HIBR_HOME and return every installed package."""
     home = config.home()
@@ -561,7 +587,13 @@ def installed_packages() -> list[Package]:
             found.append(pkg)
     set_models = {m for models, _ in PADDLE_SETS.values() for m in models}
     paddle_dir = home / "paddle" / "official_models"
-    if paddle_dir.exists():
+    if paddle_dir.exists() and not _has("paddleocr"):  # the app without the paddle pack: list the files as they are
+        for d in sorted(p for p in paddle_dir.iterdir() if p.is_dir() and "_rec" in p.name and p.name not in set_models):
+            lang = _paddle_lang_for(d.name) or d.name
+            v3 = "_PP-OCRv3_" in d.name
+            found.append(FilesPackage(f"paddle{'-v3' if v3 else ''}:{lang}", "paddle", [d],
+                                      "PaddleOCR model files (install the paddle engine pack to use them)"))
+    elif paddle_dir.exists():
         for model in sorted(p.name for p in paddle_dir.iterdir() if p.is_dir() and "_PP-OCRv3_" in p.name):
             lang = _paddle_lang_for(model)
             try:
@@ -581,7 +613,11 @@ def installed_packages() -> list[Package]:
                 if pkg.installed() and pkg.name not in {p.name for p in found}:
                     found.append(pkg)
     easy = home / "easyocr"
-    if easy.exists():
+    if easy.exists() and not _has("easyocr"):
+        for f in sorted(p for p in easy.glob("*.pth") if p.name != "craft_mlt_25k.pth"):
+            found.append(FilesPackage(f"easyocr:{f.stem}", "easyocr", [f],
+                                      "EasyOCR model file (install the easyocr engine pack to use it)"))
+    elif easy.exists():
         from easyocr import config as ec
 
         files = {p.name for p in easy.glob("*.pth")}
