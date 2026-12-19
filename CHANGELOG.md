@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The project is now called **Hibr OCR** in its descriptions (GitHub, PyPI, README, CLI help), so it is not confused with other projects named Hibr.
+- README: a new main image shows the app reading a Japanese invoice, a Hindi rent receipt and an English invoice (`scripts/make_hero_docs.py` draws the pages).
+- A website: https://alaa-eldeen-essam.github.io/hibr/ (in `site/`, published by `.github/workflows/pages.yml`); PyPI's Homepage link points to it.
+- README: the benchmark shows one set per script (the extra Arabic sets moved to docs/benchmark.md); the cloud example uses German.
+
 ## 0.4.6 (19 Dec 2026)
 
 - README Future work: hOCR/ALTO/PAGE XML export, image clean-up, scoring engines on your own pages, fields as JSON, corrections as training data.

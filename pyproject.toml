@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "hibr"
 version = "0.4.6"
-description = "Hibr (حبر): like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language."
+description = "Hibr OCR: like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
@@ -57,7 +57,7 @@ pdf = ["reportlab>=4"]
 dev = ["pytest>=8", "httpx>=0.27"]
 
 [project.urls]
-Homepage = "https://github.com/Alaa-Eldeen-Essam/hibr"
+Homepage = "https://alaa-eldeen-essam.github.io/hibr/"
 Source = "https://github.com/Alaa-Eldeen-Essam/hibr"
 Issues = "https://github.com/Alaa-Eldeen-Essam/hibr/issues"
 Changelog = "https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md"

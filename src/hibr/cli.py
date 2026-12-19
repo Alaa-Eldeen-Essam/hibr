@@ -26,7 +26,7 @@ for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252 an
 
 HELP = dict(help_option_names=["-h", "--help"])
 app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode="rich", context_settings=HELP,
-                  help="[bold]Hibr (حبر)[/]: like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language.",
+                  help="[bold]Hibr OCR[/]: like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language.",
                   epilog="Start: [cyan]hibr engines[/] · [cyan]hibr catalog[/] · [cyan]hibr pull nuqta[/] · "
                          "[cyan]hibr run scan.pdf -l ar,en[/]. Help for one command: [cyan]hibr run -h[/]. "
                          "Guide: https://github.com/Alaa-Eldeen-Essam/hibr#readme")

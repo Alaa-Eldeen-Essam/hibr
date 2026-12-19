@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://alaa-eldeen-essam.github.io/hibr/sitemap.xml

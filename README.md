@@ -1,13 +1,14 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark-dark.svg">
-    <img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark-light.svg" alt="Hibr (حبر)" width="420">
+    <img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark-light.svg" alt="Hibr OCR" width="420">
   </picture>
 </p>
 
-<p align="center"><b>Pull, run and compare OCR models locally, in every language.</b></p>
+<p align="center"><b>Hibr OCR: like Ollama, but for OCR.</b><br>Pull, run and compare OCR models locally, in every language.</p>
 
 <p align="center">
+  <a href="https://alaa-eldeen-essam.github.io/hibr/"><img src="https://img.shields.io/badge/website-hibr%20OCR-22d3ee" alt="Website"></a>
   <a href="https://pypi.org/project/hibr/"><img src="https://img.shields.io/pypi/v/hibr?label=PyPI" alt="PyPI version"></a>
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest"><img src="https://img.shields.io/github/v/release/Alaa-Eldeen-Essam/hibr?include_prereleases&label=desktop%20app" alt="Desktop app release"></a>
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml"><img src="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
@@ -16,7 +17,7 @@
 
 > Status: early preview. Expect breaking changes; see the [CHANGELOG](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md) for what each version added.
 
-<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/hero.png" alt="Hibr OCR reading a Japanese invoice, a Hindi rent receipt and an English invoice, with a box around every line it found" width="900"></p>
 
 **Hibr is like Ollama, but for OCR**:¹ pull an OCR model, run it on your own computer, offline, and compare it with
 others. One interface for 25+ local OCR engines and models (Tesseract, PaddleOCR, EasyOCR, RapidOCR, docTR, Surya,
@@ -301,7 +302,7 @@ from hibr import OCR, keys
 
 keys.set_key("gemini", "…")                        # or: hibr key set gemini
 r = OCR("gemini", langs="hi").read("notice.png")             # Hibr's default model for the provider
-r = OCR("openrouter:qwen/qwen3.8-flash", langs="ar,en").read("invoice.pdf")  # any model with provider:<model>
+r = OCR("openrouter:qwen/qwen3.8-flash", langs="de,en").read("invoice.pdf")  # any model with provider:<model>
 r = OCR("claude", langs="ko", keep_raw=True).read("menu.jpg")
 print(r.pages[0].raw)                              # the provider's own answer, kept with keep_raw=True
 
@@ -383,16 +384,16 @@ sources and method: [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hib
 
 **Printed documents**
 
-| Engine | English forms (word F1) | Chinese forms (char F1) | Japanese forms (char F1) | Hindi lines (CER) | Arabic books (CER) | Arabic lines (CER) | Russian printed ² (CER) |
-|---|---|---|---|---|---|---|---|
-| `paddle` | **0.809** | **0.990** | **0.974** | 0.095 | 0.204 | 0.235 | 0.506 |
-| `gemini` | 0.780 | 0.903 | 0.828 | **0.063** | **0.040** | 0.305 | 0.550 |
-| `surya` | 0.759 | 0.908 | 0.918 | 0.160 | 0.090 | 0.057 | **0.447** |
-| `rapidocr` | 0.772 | **0.990** | – | – | – | – | – |
-| `doctr` | 0.757 | – | – | – | – | – | – |
-| `easyocr` | 0.468 | 0.867 | 0.887 | 0.216 | 0.195 | 0.066 | 0.616 |
-| `tesseract` | 0.555 | 0.743 | 0.816 | 0.242 | 0.324 | 0.127 | 0.655 |
-| `nuqta` | – | – | – | – | 0.043 | **0.014** | – |
+| Engine | English forms (word F1) | Chinese forms (char F1) | Japanese forms (char F1) | Hindi lines (CER) | Arabic lines (CER) | Russian printed ² (CER) |
+|---|---|---|---|---|---|---|
+| `paddle` | **0.809** | **0.990** | **0.974** | 0.095 | 0.235 | 0.506 |
+| `gemini` | 0.780 | 0.903 | 0.828 | **0.063** | 0.305 | 0.550 |
+| `surya` | 0.759 | 0.908 | 0.918 | 0.160 | 0.057 | **0.447** |
+| `rapidocr` | 0.772 | **0.990** | – | – | – | – |
+| `doctr` | 0.757 | – | – | – | – | – |
+| `easyocr` | 0.468 | 0.867 | 0.887 | 0.216 | 0.066 | 0.616 |
+| `tesseract` | 0.555 | 0.743 | 0.816 | 0.242 | 0.127 | 0.655 |
+| `nuqta` | – | – | – | – | **0.014** | – |
 
 **Handwriting**
 
@@ -407,10 +408,9 @@ sources and method: [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hib
 | `tesseract` | 0.570 | 0.997 | 0.700 |
 | `nuqta` | – | – | **0.153** |
 
-Arabic slides (CER): `nuqta` 0.088, `surya` 0.078 ¹, `gemini` 0.288, `tesseract` 0.421, `easyocr` 0.332, `paddle` 0.627.
-The newer llama.cpp models (`lighton-ocr`, `glm-ocr`, `minicpm-ocr`, `typhoon-ocr`, …) are not in this benchmark yet.
+The newer llama.cpp models (`lighton-ocr`, `glm-ocr`, `minicpm-ocr`, `typhoon-ocr`, …) are not in this benchmark yet. More sets (Arabic books and slides,
+with every engine's times) are in [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md).
 
-¹ Without one slide where Surya returned 1,538 characters of repeated text for a one-character line (15.46 with it).
 ² A synthetic stress test (mixed fonts, letter-spacing, distorted words), so every engine scores low.
 
 ## Future work
