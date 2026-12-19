@@ -95,7 +95,8 @@ hibr run scan.pdf -l fr,en            # the languages in the document; Hibr pick
 
 **Not a programmer?** Get the desktop app for Windows, macOS or Linux from the
 [Releases](https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest) page instead: one download, no Python needed;
-see [Desktop app](#desktop-app) below.
+see [Desktop app](#desktop-app) below. On Windows, the installer isn't signed yet: when Windows warns you, click
+**More info → Run anyway**.
 
 ## Desktop app
 
@@ -121,7 +122,8 @@ tables, and right-to-left lines stay right to left.
 - **First scan:** if no installed engine reads your languages, Hibr shows the model it recommends for them, why, each
   download and its size, the hardware it wants and anything else it needs, and downloads only when you click.
 - **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
-  area again with another engine, correct the result, and replace the old lines.
+  area again with another engine, correct the result, and replace the old lines. When the engine gives no line
+  positions, a *Replaces* menu shows which line will be replaced (the closest one is picked for you).
 - **Save** as text, Markdown, JSON with boxes, or a **searchable PDF**; your edits are kept in every format.
 - **Compare** several engines on the same page, side by side.
 - **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file.
@@ -149,9 +151,18 @@ nothing else is needed; a short setup on first launch helps you get the engines 
 | macOS (Apple silicon) | `Hibr_<version>_aarch64.dmg` (Intel Macs: `pip install hibr`) |
 | Linux | `.AppImage`, `.deb` or `.rpm` |
 
-The installers are not code-signed yet; check a download with its checksum or build attestation instead ([code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md)).
-On Windows, choose *More info → Run anyway*. On macOS, open the app once with right-click → *Open*; if macOS says the
-app is damaged, run `xattr -cr /Applications/Hibr.app`.
+> [!WARNING]
+> **Windows shows a blue "Windows protected your PC" screen when you run the installer.** This is expected: Hibr
+> has no code-signing certificate yet, so Windows doesn't recognise the publisher. To install:
+>
+> 1. Click **More info**.
+> 2. Click **Run anyway**.
+>
+> To check that the file is the real one first, see *Verify a download* below
+> ([code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md)).
+
+On macOS (also unsigned), open the app once with right-click → *Open*; if macOS says the app is damaged, run
+`xattr -cr /Applications/Hibr.app`.
 
 **Verify a download:** each release has a `SHA256SUMS.txt`, and GitHub can confirm a file was built by this
 repository's workflow: `gh attestation verify <file> -R Alaa-Eldeen-Essam/hibr`.
@@ -418,6 +429,11 @@ Planned next, roughly in this order. Ideas and pull requests are welcome in
 | **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |
 | **Benchmarks for the newer models** | Scores for `lighton-ocr`, `glm-ocr`, `dots-ocr` and the others, so `auto` can use them with evidence. |
 | **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
+| **hOCR, ALTO and PAGE XML export** | The standard OCR formats that libraries, archives and tools such as OCRmyPDF and Transkribus read, with every line's box. |
+| **Clean up the image before reading** | Straighten, crop and flatten phone photos and fix faint or noisy scans, so every engine reads them better. |
+| **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
+| **Fields as JSON** | Pull named fields (an ID number, a date, an invoice total) from a page into JSON, not just lines of text. |
+| **Corrections as training data** | Lines you fix in the app saved as image and text pairs, ready to fine-tune an engine on your own documents. |
 | **Verified engines** | Each engine marked as tested by Hibr, checked against its docs, or community, with its benchmark score. |
 
 ## Licence

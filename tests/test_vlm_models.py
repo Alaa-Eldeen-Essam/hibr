@@ -80,3 +80,15 @@ def test_prompts_follow_the_llama_cpp_pull_requests():
     assert (DeepSeekOCR.prompt, DeepSeekOCR.text_first) == ("OCR markdown", True)   # llama.cpp#17400
     assert (DotsOCR.prompt, DotsOCR.text_first) == ("OCR", True)                    # llama.cpp#17575
     assert QianfanOCR.prompt == "Parse this document to Markdown."                   # llama.cpp#20847
+
+
+def test_nuqta_drops_its_image_placeholder(monkeypatch):
+    from hibr.engines import vlm
+
+    class Server:
+        def chat(self, image, prompt):
+            return "<img>image here</img> جمهورية مصر العربية  بطاقة\nالهرم - الجيزة\n<IMG>"
+    monkeypatch.setattr(vlm, "get_server", lambda package: Server())
+    eng = vlm.Nuqta.__new__(vlm.Nuqta)
+    eng.package = None
+    assert [l.text for l in eng.read_image(None)] == ["جمهورية مصر العربية بطاقة", "الهرم - الجيزة"]

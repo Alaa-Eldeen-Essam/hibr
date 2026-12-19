@@ -240,6 +240,8 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .area-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 13px; }
 .area-out { flex-basis: 100%; max-height: 140px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--panel); color: var(--text); font-family: var(--doc); white-space: pre-wrap; unicode-bidi: plaintext; }
 .area-out.err { color: var(--bad); font-family: var(--ui); }
+.area-target { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.area-target select { max-width: 200px; unicode-bidi: plaintext; }
 .ln .redo { float: inline-end; visibility: hidden; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; margin-inline-start: 6px; }
 .ln:hover .redo { visibility: visible; }
 .ln .redo:hover { color: var(--accent); }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.6 (19 Dec 2026)
+
+- README Future work: hOCR/ALTO/PAGE XML export, image clean-up, scoring engines on your own pages, fields as JSON, corrections as training data.
+- Re-read area → Replace with engines that give no line positions (LightOn, other VLMs, cloud): a new **Replaces** menu shows which line the new text replaces, with the closest line picked for you (digits in any script compare equal, so a misread ID number is found). Before, a misread number was kept and the new text was added below it. When an engine returns the whole page as one line (Nuqta), only the matching words in that line are replaced. The guess follows your edits to the new text until you pick from the menu.
+- Nuqta: drops the `<img>image here</img>` placeholder it writes for photos.
+- README: a clear warning box for the Windows "Windows protected your PC" screen (installer not signed yet): click **More info → Run anyway**.
+
 ## 0.4.5 (19 Dec 2026)
 
 - Fixed: "Replace" after re-reading an area added the new text instead of replacing the old lines when the page was

@@ -16,7 +16,9 @@ const LOW = 0.6; // lines below this confidence get an amber marker
 const isLow = (l: Line) => l.confidence != null && l.confidence < LOW;
 
 /** An area of the page being re-read with another engine. box is in page pixels. */
-interface Area { box: BBox; engine: string; busy: boolean; lines: Line[] | null; text?: string; error?: string }
+interface Area { box: BBox; engine: string; busy: boolean; lines: Line[] | null; text?: string; error?: string;
+  /** For lines without boxes: which old line the new text replaces (-1: matching lines, -2: none, add). */
+  target?: number; picked?: boolean }
 /** A line is covered by an area when at least half of its box lies inside it. */
 const inside = (l: Line, b: BBox) => {
   if (!l.bbox) return false;
@@ -33,6 +35,33 @@ const similar = (l: Line, fresh: Set<string>) => {
   let hit = 0;
   own.forEach((w) => { if (fresh.has(w)) hit++; });
   return hit / own.size >= 0.6;
+};
+/** Letters and digits only, with Arabic-Indic and Persian digits as 0-9, so "٢٩٩ ٠٩" and "29909" compare equal. */
+const bare = (t: string) => t.normalize("NFKC").toLowerCase()
+  .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+  .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
+  .replace(/[^\p{L}\p{N}]+/gu, "");
+/** Longest common subsequence over the longer length: 1 is the same text, 0 shares nothing. */
+const closeness = (a: string, b: string) => {
+  if (!a || !b) return 0;
+  let prev = new Array(b.length + 1).fill(0);
+  for (const ca of a) {
+    const cur = [0];
+    for (let j = 0; j < b.length; j++) cur.push(ca === b[j] ? prev[j] + 1 : Math.max(prev[j + 1], cur[j]));
+    prev = cur;
+  }
+  return prev[b.length] / Math.max(a.length, b.length);
+};
+/** The run of words in a line that is closest to the new text: engines without boxes may return a whole block as one line. */
+const bestSpan = (line: string, text: string) => {
+  const toks = line.split(/\s+/).filter(Boolean), want = bare(text), n = text.split(/\s+/).filter(Boolean).length;
+  let best = { start: 0, end: toks.length, score: closeness(bare(line), want) };
+  for (let k = Math.max(1, n - 3); k <= Math.min(toks.length - 1, n + 3); k++)
+    for (let i = 0; i + k <= toks.length; i++) {
+      const c = closeness(bare(toks.slice(i, i + k).join(" ")), want);
+      if (c > best.score) best = { start: i, end: i + k, score: c };
+    }
+  return { ...best, toks, whole: best.start === 0 && best.end === toks.length };
 };
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -168,7 +197,8 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     try {
       const r = await api.ocrRegion(doc.file, doc.file.name, { engine: area.engine, langs: langs.join(","), page: page + 1, box: area.box });
       const lines = r.pages[0]?.lines ?? [];
-      setArea({ ...area, busy: false, lines, text: lines.map((l) => l.text).join("\n") });
+      const text = lines.map((l) => l.text).join("\n");
+      setArea({ ...area, busy: false, lines, text, target: guessTarget(text) });
     } catch (e) {
       setArea({ ...area, busy: false, error: (e as ApiError).message });
     }
@@ -182,12 +212,36 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     if (parts.length === read.length) return read.map((l, i) => ({ ...l, text: parts[i], edited: l.text !== parts[i] || l.edited, confidence: l.text !== parts[i] ? null : l.confidence }));
     return parts.map((p) => ({ text: p, bbox: parts.length === 1 ? a.box : null, confidence: null, label: null, edited: true }));
   }
+  /** Box-less lines on this page: Replace can't place them on the page, so the user confirms which one the new text replaces. */
+  const loose = () => (doc.result?.pages[page].lines ?? []).map((l, i) => ({ l, i })).filter(({ l }) => !l.bbox);
+  function guessTarget(text: string): number {
+    const fresh = words(text);
+    if (loose().some(({ l }) => similar(l, fresh))) return -1;
+    let best = -2, score = 0.4;
+    loose().forEach(({ l, i }) => { const c = bestSpan(l.text, text).score; if (c > score) { score = c; best = i; } });
+    return best;
+  }
   function replaceArea() {
     if (!area?.lines || !doc.result) return;
     const fresh = areaLines(area);
     const old = doc.result.pages[page].lines;
     const freshWords = words(fresh.map((l) => l.text).join(" "));
-    const covered = (l: Line) => (l.bbox ? inside(l, area.box) : similar(l, freshWords));
+    const target = area.target ?? -1;
+    if (target >= 0 && old[target]) {
+      const freshText = fresh.map((l) => l.text).join(" ");
+      const span = bestSpan(old[target].text, freshText);
+      if (!span.whole) {  // only part of this line: swap those words, keep the rest of the line
+        const text = [...span.toks.slice(0, span.start), freshText, ...span.toks.slice(span.end)].join(" ");
+        const lines = old.map((l, i) => (i === target ? { ...l, text, edited: true, confidence: null } : l));
+        const pages = doc.result.pages.map((p, i) => (i === page ? { ...p, lines } : p));
+        setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
+        ctx.toast(`Replaced "${span.toks.slice(span.start, span.end).join(" ")}" with the text from ${area.engine}`);
+        setArea(null);
+        return;
+      }
+    }
+    const covered = (l: Line) => (l.bbox ? inside(l, area.box)
+      : target === -1 ? similar(l, freshWords) : old.indexOf(l) === target);
     const first = old.findIndex(covered);
     const kept = old.filter((l) => !covered(l));
     let at = first >= 0 ? first : kept.findIndex((l) => l.bbox != null && l.bbox[1] > area.box[1]);
@@ -299,12 +353,25 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                   <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
                   <button className="btn primary" disabled={area.busy} onClick={readArea}>{area.busy ? <span className="spin" /> : <IconPlay />} Read</button>
                   {area.lines && <button className="btn" onClick={replaceArea} disabled={!area.text?.trim()}>Replace</button>}
+                  {area.lines && loose().length > 0 && (
+                    <label className="area-target" title="The engine gave no line positions, so pick what the new text replaces">
+                      <span>Replaces</span>
+                      <select value={area.target ?? -1} onChange={(e) => setArea({ ...area, target: Number(e.target.value), picked: true })}>
+                        {loose().some(({ l }) => similar(l, words(area.text ?? ""))) && <option value={-1}>the lines with the same words</option>}
+                        {loose().map(({ l, i }) => {
+                          const sp = bestSpan(l.text, area.text ?? ""), part = sp.toks.slice(sp.start, sp.end).join(" ");
+                          const label = sp.whole ? l.text : `part of a line: ${part}`;
+                          return <option key={i} value={i}>{label.length > 48 ? label.slice(0, 48) + "…" : label}</option>;
+                        })}
+                        <option value={-2}>nothing: add as new line(s)</option>
+                      </select>
+                    </label>)}
                   <button className="btn ghost" onClick={() => setArea(null)}>Cancel</button>
                   {area.error && <div className="area-out err">{area.error}</div>}
                   {area.lines && (area.lines.length || area.text
                     ? <textarea className="area-out area-edit" dir="auto" value={area.text ?? ""} title="Fix the text here before you replace"
                                 rows={Math.min(8, (area.text ?? "").split("\n").length + 1)}
-                                onChange={(e) => setArea({ ...area, text: e.target.value })} />
+                                onChange={(e) => setArea({ ...area, text: e.target.value, target: area.picked ? area.target : guessTarget(e.target.value) })} />
                     : <div className="area-out">No text found in this area. Try another engine or a larger box, or type the text:
                         <button className="link" style={{ color: "var(--accent)", marginInlineStart: 6 }}
                                 onClick={() => setArea({ ...area, text: " " })}>type it</button></div>)}

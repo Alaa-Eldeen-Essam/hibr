@@ -84,6 +84,9 @@ class Surya(Engine):
         return lines
 
 
+_IMG_TAG = re.compile(r"<img>.*?</img>|</?img>", re.I | re.S)
+
+
 class Nuqta(Engine):
     name = "nuqta"
     description = "Nuqta Arabic OCR 0.8B: best published Arabic accuracy, keeps visible tashkeel"
@@ -98,8 +101,8 @@ class Nuqta(Engine):
         self.package = _package(self)
 
     def read_image(self, image):
-        text = get_server(self.package).chat(image, self.prompt)
-        return [Line(l.strip()) for l in text.splitlines() if l.strip()]
+        text = _IMG_TAG.sub(" ", get_server(self.package).chat(image, self.prompt))  # it marks photos as <img>image here</img>
+        return [Line(" ".join(l.split())) for l in text.splitlines() if l.strip()]
 
 
 class PaddleVL(Engine):
