@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.7 (19 Dec 2026)
 
 - The project is now called **Hibr OCR** in its descriptions (GitHub, PyPI, README, CLI help), so it is not confused with other projects named Hibr.
 - README: a new main image shows the app reading a Japanese invoice, a Hindi rent receipt and an English invoice (`scripts/make_hero_docs.py` draws the pages).
