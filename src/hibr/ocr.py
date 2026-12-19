@@ -7,6 +7,7 @@ from typing import Iterable
 from . import languages
 from .engines import ENGINES, Engine, auto_order
 from .errors import HibrError, NoEngine
+from .isolation import make_engine
 from .inputs import Source, load_pages
 from .postprocess.digits import RefineOptions, normalize_page, refine_numeric_lines
 from .result import Page, Result
@@ -49,7 +50,7 @@ class OCR:
             base, _, variant = name.partition(":")  # e.g. "nuqta:4b"
             if base not in ENGINES:
                 raise HibrError(f"Unknown engine '{base}'. Known: {', '.join(ENGINES)}")
-            return ENGINES[base](self.langs, device, variant or None)
+            return make_engine(ENGINES[base], self.langs, device, variant or None)
         from .config import has_gpu
 
         gpu = device in ("cuda", "gpu") or (device == "auto" and has_gpu())
@@ -59,7 +60,7 @@ class OCR:
             if not cls.available() or not all(cls.supports(l) for l in self.langs):
                 continue
             try:
-                engine = cls(self.langs, device)
+                engine = make_engine(cls, self.langs, device)
             except HibrError as e:
                 errors.append(f"{candidate}: {e}")
                 continue
@@ -77,7 +78,7 @@ class OCR:
     def _use_prompt(self) -> None:
         """The prompt for this read: the one given to OCR(), else the user's saved one, else the default. Read
         every time, so a prompt edited in the app or CLI applies to engines that are already loaded."""
-        default = type(self.engine).prompt
+        default = getattr(self.engine, "cls", type(self.engine)).prompt  # RemoteEngine keeps the class
         if not isinstance(default, str):
             return
         from . import prompts

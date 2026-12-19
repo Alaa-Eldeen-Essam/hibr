@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 from ..errors import ModelNotInstalled
+from ..isolation import in_pack
 from ..languages import is_rtl_text
 from ..result import Line, Page
 
@@ -43,6 +44,7 @@ def _detector():
         return _model
 
 
+@in_pack("paddle", "paddlex")
 def detect_regions(image: Image.Image) -> list[dict]:
     """[{label, bbox, score, order}] in image pixels."""
     with _lock:

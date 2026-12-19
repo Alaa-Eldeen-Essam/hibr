@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 
 from . import config, keys
+from .isolation import in_pack
 
 PROVIDERS = ("gemini", "mistral", "claude", "openai", "openrouter", "groq")
 
@@ -77,11 +78,16 @@ def _fetch(provider: str, key: str) -> list[dict]:
         data = _get(f"{base}/models", {"Authorization": f"Bearer {key}"})
         return [{"id": m["id"], "name": m["id"], "vision": None} for m in data.get("data", [])]
     if provider == "claude":  # the Anthropic SDK (pip install hibr[claude]); every current Claude model reads images
-        import anthropic
-
-        return [{"id": m.id, "name": getattr(m, "display_name", None) or m.id, "vision": True}
-                for m in anthropic.Anthropic(api_key=key).models.list(limit=1000)]
+        return _claude_models(key)
     return []
+
+
+@in_pack("claude", "anthropic")
+def _claude_models(key: str) -> list[dict]:
+    import anthropic
+
+    return [{"id": m.id, "name": getattr(m, "display_name", None) or m.id, "vision": True}
+            for m in anthropic.Anthropic(api_key=key).models.list(limit=1000)]
 
 
 def list_models(provider: str) -> dict:

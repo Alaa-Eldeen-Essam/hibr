@@ -71,7 +71,11 @@ export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc:
       <div className="topbar">
         <h1>Compare</h1>
         <EnginePicker options={options} value={picked} onChange={setPicked} langs={langs} engines={ctx.engines}
-                      onGet={(name) => { ctx.go("models"); ctx.toast(`Get ${name} in Models: its model is not downloaded yet`); }} />
+                      onGet={(name) => {
+                        if (!ctx.engines.find((e) => e.name === name)?.installed) { ctx.pack(name.split("-")[0]); return; }
+                        ctx.go("models");
+                        ctx.toast(`Get ${name} in Models: its model is not downloaded yet`);
+                      }} />
         <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
         <div className="spacer" />
         <button className="btn primary" disabled={!doc.file || !picked.length || running.length > 0} onClick={run}>

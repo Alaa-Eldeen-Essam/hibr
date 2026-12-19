@@ -361,7 +361,7 @@ class Claude(CloudEngine):
     default_variant = "claude-opus-5-5"
 
     def check(self):
-        if not self.available():
+        if not self.importable():
             raise EngineNotInstalled(self.name, "Install the Anthropic SDK: pip install hibr[claude]")
         super().check()
 

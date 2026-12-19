@@ -13,7 +13,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import config
+from .. import config, isolation
+from ..isolation import in_pack
 from ..errors import HibrError
 from ..languages import TESSERACT, normalize
 from .download import FileSpec, head_size, http_json
@@ -319,6 +320,7 @@ class TesseractPackage(Package):
 EASYOCR_CODES = {"zh": "ch_sim", "zh-tw": "ch_tra", "sr": "rs_cyrillic"}
 
 
+@in_pack("easyocr", "easyocr")
 def easyocr_model_keys(langs: list[str]) -> list[tuple[str, str]]:
     """Mirror of easyocr.Reader's own choice: [(group, model_key)] for the detector and recogniser."""
     from easyocr import config as ec
@@ -352,13 +354,7 @@ class EasyOCRPackage(Package):
         self.description = "EasyOCR detector + recogniser for " + ", ".join(langs)
 
     def _models(self):
-        from easyocr import config as ec
-
-        out = []
-        for group, key in easyocr_model_keys(self.langs):
-            m = ec.detection_models[key] if group == "detection" else ec.recognition_models[group][key]
-            out.append(m)
-        return out
+        return _easyocr_models(self.langs)
 
     def paths(self):
         return [self.dir / m["filename"] for m in self._models()]
@@ -393,6 +389,7 @@ PADDLE_SETS = {
 }
 
 
+@in_pack("paddle", "paddleocr")
 def paddle_model_names(lang: str, version: str | None = None) -> tuple[str, str]:
     from paddleocr._pipelines.ocr import PaddleOCR
 
@@ -556,10 +553,30 @@ class FilesPackage(Package):
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
 
 
-def _has(module: str) -> bool:
+def _has(module: str, pack: str | None = None) -> bool:
+    """Can Hibr use this library: here, or in its engine pack's own environment?"""
     import importlib.util
 
-    return importlib.util.find_spec(module) is not None
+    return importlib.util.find_spec(module) is not None or isolation.ready(pack)
+
+
+@in_pack("easyocr", "easyocr")
+def _easyocr_models(langs: list[str]) -> list[dict]:
+    """EasyOCR's own entries (filename, url, ...) for the detector and recogniser these languages use."""
+    from easyocr import config as ec
+
+    return [ec.detection_models[key] if group == "detection" else ec.recognition_models[group][key]
+            for group, key in easyocr_model_keys(langs)]
+
+
+@in_pack("easyocr", "easyocr")
+def _easyocr_installed_keys(files: list[str]) -> list[str]:
+    """EasyOCR recogniser keys whose files (and the shared detector) are in the models folder."""
+    from easyocr import config as ec
+
+    have = set(files)
+    return [key for group in ("gen1", "gen2") for key, m in ec.recognition_models[group].items()
+            if m["filename"] in have and "craft_mlt_25k.pth" in have]
 
 
 def installed_packages() -> list[Package]:
@@ -587,7 +604,7 @@ def installed_packages() -> list[Package]:
             found.append(pkg)
     set_models = {m for models, _ in PADDLE_SETS.values() for m in models}
     paddle_dir = home / "paddle" / "official_models"
-    if paddle_dir.exists() and not _has("paddleocr"):  # the app without the paddle pack: list the files as they are
+    if paddle_dir.exists() and not _has("paddleocr", "paddle"):  # the app without the paddle pack: list the files as they are
         for d in sorted(p for p in paddle_dir.iterdir() if p.is_dir() and "_rec" in p.name and p.name not in set_models):
             lang = _paddle_lang_for(d.name) or d.name
             v3 = "_PP-OCRv3_" in d.name
@@ -613,18 +630,13 @@ def installed_packages() -> list[Package]:
                 if pkg.installed() and pkg.name not in {p.name for p in found}:
                     found.append(pkg)
     easy = home / "easyocr"
-    if easy.exists() and not _has("easyocr"):
+    if easy.exists() and not _has("easyocr", "easyocr"):
         for f in sorted(p for p in easy.glob("*.pth") if p.name != "craft_mlt_25k.pth"):
             found.append(FilesPackage(f"easyocr:{f.stem}", "easyocr", [f],
                                       "EasyOCR model file (install the easyocr engine pack to use it)"))
     elif easy.exists():
-        from easyocr import config as ec
-
-        files = {p.name for p in easy.glob("*.pth")}
-        for group in ("gen1", "gen2"):
-            for key, m in ec.recognition_models[group].items():
-                if m["filename"] in files and "craft_mlt_25k.pth" in files:
-                    found.append(_easyocr_pack_for(key))
+        for key in _easyocr_installed_keys(sorted(p.name for p in easy.glob("*.pth"))):
+            found.append(_easyocr_pack_for(key))
     return found
 
 

@@ -40,8 +40,18 @@ class Engine(ABC):
         self.check()
 
     @classmethod
-    def available(cls) -> bool:
+    def importable(cls) -> bool:
+        """Do the engine's libraries import in this Python?"""
         return all(importlib.util.find_spec(m) is not None for m in cls.modules)
+
+    @classmethod
+    def available(cls) -> bool:
+        """Can the engine run: here, or in its engine pack's own environment (hibr.isolation)?"""
+        if cls.importable():
+            return True
+        from .. import isolation
+
+        return isolation.ready(isolation.pack_for_engine(cls.name))
 
     @classmethod
     def supports(cls, lang: str) -> bool:
@@ -49,7 +59,7 @@ class Engine(ABC):
 
     def check(self) -> None:
         """Raise EngineNotInstalled / ModelNotInstalled if the engine cannot run."""
-        if not self.available():
+        if not self.importable():  # built in this process: its libraries must import here
             raise EngineNotInstalled(self.name)
 
     @abstractmethod

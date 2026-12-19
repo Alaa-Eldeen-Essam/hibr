@@ -14,6 +14,9 @@ const HIDDEN = new Set(["server", "hf"]);
 // Engines that read without a downloaded model (their models ship inside their package).
 const NO_MODEL = new Set(["rapidocr"]);
 
+/** Note on engines whose Python package is not installed (the model may already be on disk). */
+export const PACK_MISSING = "engine pack not installed";
+
 export type EngineGroup = "ready" | "cloud" | "download";
 export interface EngineOption { value: string; label: string; group: EngineGroup; note?: string }
 
@@ -27,12 +30,17 @@ export function engineReady(name: string, e: EngineInfo | undefined, models: Mod
 /**
  * Every engine the user can pick, in three groups: ready on this computer (model downloaded, or none needed; also each
  * pulled hf: model and each model of the user's own server), cloud engines with a key, and engines that still need
- * a download (their package is installed but not their model).
+ * a download (their model, or their engine pack: the Python package that runs them).
  */
 export function engineOptions(engines: EngineInfo[], models: ModelInfo[], modelServer?: ModelServer | null): EngineOption[] {
   const pulled = new Set(models.map((m) => m.name));
   const out: EngineOption[] = [{ value: "auto", label: "Auto · best for the languages", group: "ready" }];
-  for (const e of engines.filter((e) => e.installed && !HIDDEN.has(e.name))) {
+  for (const e of engines.filter((e) => !HIDDEN.has(e.name) && (e.installed || !e.cloud))) {
+    if (!e.installed) {  // its Python package (engine pack) is missing: listed, so the user can see what to get
+      const model = NO_MODEL.has(e.name) || models.some((m) => m.engine === e.name);
+      out.push({ value: e.name, label: e.name, group: "download", note: model ? PACK_MISSING : `${PACK_MISSING}, no model` });
+      continue;
+    }
     if (e.cloud) {
       out.push({ value: e.name, label: `${e.name} · cloud`, group: "cloud", note: "uploads the page" });
       continue;

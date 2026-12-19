@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 (19 Dec 2026)
+
+- **Engines can no longer break each other.** Each engine pack is installed into its own Python environment
+  (`HIBR_HOME/packs/<pack>`) and its engine runs in a worker process started from it (`hibr.worker`), kept loaded
+  between pages. Read, Compare, Batch, `auto`, re-read, the layout model and model lists work the same. Packs
+  installed by older versions (`HIBR_HOME/env`) keep working. Installing a pack no longer restarts the engine.
+- Pulling a model also installs its engine pack (both sizes shown first). Models already on disk whose pack is
+  missing say so in Models and in every engine menu ("engine pack not installed"), with an Install button;
+  Compare's "Get" installs the pack directly. Before, those engines were silently missing from the menus.
+- Models: a field to pull any GGUF OCR model from Hugging Face (`org/repo` or a link), with a "Find models" link.
+- The "engine is not installed" message tells desktop users to install the engine pack, not to run pip.
+
 ## 0.4.7 (19 Dec 2026)
 
 - The project is now called **Hibr OCR** in its descriptions (GitHub, PyPI, README, CLI help), so it is not confused with other projects named Hibr.

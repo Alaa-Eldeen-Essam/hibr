@@ -4,9 +4,13 @@ import { IconSave, IconX } from "./icons";
 
 /**
  * Install an engine pack (the Python packages an engine needs). Shows what pip will download and its size first;
- * nothing is installed until the user clicks Install. Afterwards the engine restarts so the new engine is found.
+ * nothing is installed until the user clicks Install. Each pack gets its own environment, so no other engine changes.
  */
-export function PackDialog({ pack, onClose, onInstalled }: { pack: string; onClose: () => void; onInstalled: () => Promise<void> | void }) {
+export function PackDialog({ pack, auto, onClose, onInstalled }: {
+  pack: string; onClose: () => void; onInstalled: () => Promise<void> | void;
+  /** Start installing as soon as the plan is known (the Pull dialog already showed its size). */
+  auto?: boolean;
+}) {
   const [plan, setPlan] = useState<PackPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<"plan" | "installing" | "restarting" | "done">("plan");
@@ -15,7 +19,8 @@ export function PackDialog({ pack, onClose, onInstalled }: { pack: string; onClo
   const [loaded, setLoaded] = useState(false);
   if (!loaded) {
     setLoaded(true);
-    api.packPlan(pack).then(setPlan).catch((e) => setError((e as ApiError).message));
+    api.packPlan(pack).then((p) => { setPlan(p); if (auto && p.bundled && !p.installed && !p.error) install(); })
+      .catch((e) => setError((e as ApiError).message));
   }
 
   async function install() {
@@ -57,7 +62,7 @@ export function PackDialog({ pack, onClose, onInstalled }: { pack: string; onClo
           ))}
           {state === "installing" && <div style={{ padding: "10px 0" }}><div className="bar"><i className="indeterminate" /></div>
             <p className="hint" style={{ wordBreak: "break-all" }}>{count} steps · {last}</p></div>}
-          {state === "restarting" && <p className="hint">Installed. Restarting the engine so it finds the new engine …</p>}
+          {state === "restarting" && <p className="hint">Installed. Loading the engine list again …</p>}
           {state === "done" && <p>Ready: <b>{pack}</b> now shows in every engine menu. Get its models in Models (if it needs any).</p>}
         </div>
         <div className="modal-foot">

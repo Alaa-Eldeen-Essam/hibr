@@ -113,10 +113,14 @@ tables, and right-to-left lines stay right to left.
 - **Prompt:** models that read with a prompt (the local vision-language models and the cloud chat engines) show a
   Prompt button: see the default, edit it, save your own, or go back to the default. Saved prompts also apply in the
   CLI and the API.
-- **Engine packs:** the desktop app comes without OCR engines. Models → Engine packs installs one (Paddle, EasyOCR,
-  RapidOCR, docTR, Surya, Tesseract's Python link, Claude) after showing what pip will download and its size; the
-  packs live in the models folder (`HIBR_HOME/env`), so app updates keep them. With a pip install of Hibr the app
-  shows the `pip install` command instead of changing your Python.
+- **Engine packs:** the desktop app comes without OCR engines. Pulling a model also installs the program that runs
+  it (its engine pack: Paddle, EasyOCR, RapidOCR, docTR, Surya, Tesseract's Python link, Claude), with both sizes
+  shown first; Models → Engine packs installs one on its own. **Each pack gets its own Python environment**
+  (`HIBR_HOME/packs/<pack>`) and runs in its own worker process, so installing one engine can never break another
+  over shared libraries (PyTorch, NumPy, …). Packs live in the models folder, so app updates keep them. With a pip
+  install of Hibr the app shows the `pip install` command instead of changing your Python.
+- **Hugging Face models:** Models → *Any OCR model from Hugging Face*: paste `org/repo` or a huggingface.co link
+  of a GGUF vision model, see its files and size, and pull it. It then shows in every engine menu.
 - **First launch:** a short setup asks which languages your documents are in, says what GPU it found, and lists
   the engines that read those languages, ranked, with download size, hardware and licence. Tick one or more and
   download, or add a cloud key instead, or skip. Run it again from Settings.
@@ -232,7 +236,7 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
 | `GET`/`PUT /api/cloud-models?provider=…` | A cloud provider's models (its own list) and the one in use; `PUT {"model": "…"}` chooses one, `null` resets |
 | `GET`/`PUT /api/prompts?engine=…` | The prompt an engine reads with (default, saved); `PUT {"prompt": "…"}` saves your own, `null` resets. `/api/ocr` also takes `prompt` for one request |
-| `GET /api/packs` · `GET /api/packs/plan?pack=…` · `POST /api/packs/install` | Engine packs: what is installed, what a pack downloads (sizes from pip), and installing one (desktop app only; streams pip's progress) |
+| `GET /api/packs` · `GET /api/packs/plan?pack=…` · `POST /api/packs/install` | Engine packs: what is installed, what a pack downloads (sizes from pip), and installing one into its own environment (desktop app only; streams pip's progress; no restart needed) |
 | `GET`/`PUT /api/update` | Is a newer release out (asks GitHub at most once a day); `PUT {"enabled": false}` switches the check off |
 | `GET /api/setup?langs=de,en` | The first-launch list: the GPU found and every local engine for these languages, ranked, with download sizes |
 | `GET /api/recommend?langs=hi` | What to download when no engine reads these languages (`/api/ocr` answers 424 with `no_engine`) |

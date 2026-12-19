@@ -268,7 +268,19 @@ def pull_plan(name: str):
         raise _http_error(e)
     missing = [s for s in specs if not s.exists() and not s.local_source()]
     return {"name": pkg.name, "description": pkg.description, "licence": pkg.licence,
-            "installed": pkg.installed(), "download_bytes": sum(s.size or 0 for s in missing), "files": files}
+            "installed": pkg.installed(), "download_bytes": sum(s.size or 0 for s in missing), "files": files,
+            "pack": _missing_pack(pkg.engine)}
+
+
+def _missing_pack(engine: str | None) -> str | None:
+    """The engine pack a model's engine still needs (the app installs it right after the model), or None."""
+    from . import packs
+
+    pack = (engine or "").split("-")[0]  # paddle-vl and paddle-v3 run on the paddle pack
+    try:
+        return pack if pack in packs.PACKS and not packs.is_installed(pack) else None
+    except Exception:
+        return None
 
 
 @app.post("/api/pull")
@@ -339,7 +351,7 @@ class PackRequest(BaseModel):
 @app.post("/api/packs/install")
 def packs_install(req: PackRequest):
     """Install a pack into HIBR_HOME/env (desktop app only). Streams JSON lines: {status: "line", line} while pip
-    runs, then {status: "success", restart: true} (the app restarts the engine from that environment) or
+    runs, then {status: "success", restart: false} (the pack has its own environment; engines find it at once) or
     {status: "error", error}. A JSON body, so browsers must ask first (see the CORS note above)."""
     from . import packs
 
@@ -353,7 +365,7 @@ def packs_install(req: PackRequest):
         try:
             for line in packs.install(req.pack):
                 events.put({"status": "line", "line": line[:300]})
-            events.put({"status": "success", "pack": req.pack, "restart": True})
+            events.put({"status": "success", "pack": req.pack, "restart": False})  # its own env: no restart
         except Exception as e:
             events.put({"status": "error", "error": f"{type(e).__name__}: {e}"})
         events.put(None)
@@ -377,8 +389,11 @@ def delete_model(name: str):
         raise _http_error(e)
     if not pkg.installed():
         raise HTTPException(404, f"{pkg.name} is not installed")
-    with _pool_lock:  # forget loaded engines that may hold the files open
+    with _pool_lock:  # forget loaded engines that may hold the files open (also inside pack workers)
         _pool.clear()
+    from . import isolation
+
+    isolation.stop_workers()
     from .runtime.llama import stop_all
 
     stop_all()

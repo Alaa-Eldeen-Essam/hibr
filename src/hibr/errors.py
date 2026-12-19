@@ -4,7 +4,12 @@ class HibrError(Exception):
 
 class EngineNotInstalled(HibrError):
     def __init__(self, engine: str, hint: str = ""):
-        super().__init__(f"Engine '{engine}' is not installed. {hint or f'Try: pip install hibr[{engine}]'}")
+        if not hint:
+            import os  # the desktop app installs engines as packs, not with pip
+            pack = engine.split("-")[0]  # paddle-vl runs on the paddle pack
+            hint = (f"Install its engine pack in Models → Engine packs ({pack})." if os.environ.get("HIBR_BUNDLED") == "1"
+                    else f"Try: pip install hibr[{pack}]")
+        super().__init__(f"Engine '{engine}' is not installed. {hint}")
         self.engine = engine
 
 

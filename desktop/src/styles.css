@@ -302,3 +302,7 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .engine-pop .lang-row .grow { text-align: start; }
 .engine-pop .lang-row .hint { white-space: nowrap; font-size: 12px; }
 .engine-pop .lang-row .btn { height: 26px; padding: 0 10px; }
+.hf-add { margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.hf-add label { display: block; margin-bottom: 8px; }
+.hf-row { display: flex; gap: 10px; align-items: center; }
+.hf-row .input { flex: 1; }

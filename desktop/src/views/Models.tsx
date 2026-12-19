@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, formatBytes, type CatalogItem, type PackStatus, type PullPlan } from "../api";
+import { api, ApiError, formatBytes, openLink, type CatalogItem, type PackPlan, type PackStatus, type PullPlan } from "../api";
 import { IconSave, IconTrash, IconX } from "../components/icons";
 import { LangPicker } from "../components/LangPicker";
 import { langName } from "../languages";
@@ -9,6 +9,8 @@ export function Models({ ctx }: { ctx: Ctx }) {
   const [catalog, setCatalog] = useState<CatalogItem[] | null>(null);
   const [langFor, setLangFor] = useState<Record<string, string[]>>({});
   const [openList, setOpenList] = useState<string | null>(null);
+  const [hf, setHf] = useState("");
+  const hfRepo = hfName(hf);
   const [packs, setPacks] = useState<{ bundled: boolean; packs: PackStatus[] } | null>(null);
   useEffect(() => {  // again after a pack install: the engine restarts and the engine list changes
     api.packs().then(setPacks).catch(() => setPacks({ bundled: false, packs: [] }));
@@ -39,7 +41,9 @@ export function Models({ ctx }: { ctx: Ctx }) {
             {ctx.models.map((m) => (
               <tr key={m.name}>
                 <td><code>{m.name}</code></td>
-                <td>{m.engine}</td>
+                <td>{m.engine}{ctx.engines.some((e) => e.name === m.engine && !e.installed)
+                  && <> <span className="hint"> · engine pack not installed</span>{" "}
+                    <button className="link" title="Install the program that runs this model" onClick={() => ctx.pack(m.engine.split("-")[0])}>Install</button></>}</td>
                 <td className="num">{formatBytes(m.size)}</td>
                 <td className="hint">{m.licence}</td>
                 <td style={{ textAlign: "end" }}>
@@ -70,6 +74,17 @@ export function Models({ ctx }: { ctx: Ctx }) {
         )}
 
         <div className="section-title"><h2>Get more models</h2><span className="hint">Hibr shows every file and its size before anything downloads.</span></div>
+        <form className="hf-add" onSubmit={(e) => { e.preventDefault(); if (hfRepo) ctx.pull(`hf:${hfRepo}`); }}>
+          <label htmlFor="hf-repo"><b>Any OCR model from Hugging Face</b>
+            <span className="hint"> · a GGUF vision model: its repo has a model file and an mmproj file</span></label>
+          <div className="hf-row">
+            <input id="hf-repo" className="input" value={hf} onChange={(e) => setHf(e.target.value)} spellCheck={false}
+                   placeholder="org/repo or a huggingface.co link, e.g. prithivMLmods/Xiaomi-OCR-0-GGUF" />
+            <button className="btn" disabled={!hfRepo}>Pull</button>
+            <a className="link" href="https://huggingface.co/models?search=ocr%20gguf" target="_blank" rel="noreferrer"
+               onClick={(e) => { e.preventDefault(); openLink("https://huggingface.co/models?search=ocr%20gguf").catch(() => {}); }}>Find models</a>
+          </div>
+        </form>
         <div className="catalog">
           {(catalog ?? []).map((c) => {
             const base = c.name.split(":")[0];
@@ -106,9 +121,14 @@ export function Models({ ctx }: { ctx: Ctx }) {
                 )}
                 <div className="foot">
                   <span className="size">{c.size}</span>
-                  <button className="btn" disabled={installed || (!!c.pick && !chosen.length)} onClick={() => ctx.pull(name)}>
-                    {installed ? "Installed" : <><IconSave /> Pull</>}
-                  </button>
+                  {installed && ctx.engines.some((e) => e.name === base && !e.installed) ? (
+                    <button className="btn" title="The model is here; the program that runs it is not"
+                            onClick={() => ctx.pack(base.split("-")[0])}><IconSave /> Install engine</button>
+                  ) : (
+                    <button className="btn" disabled={installed || (!!c.pick && !chosen.length)} onClick={() => ctx.pull(name)}>
+                      {installed ? "Installed" : <><IconSave /> Pull</>}
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -120,12 +140,24 @@ export function Models({ ctx }: { ctx: Ctx }) {
 }
 
 /** Pull dialog: shows the plan (files, sizes, sources, licence), asks, then streams progress. */
-export function PullDialog({ name, onClose, onDone }: { name: string; onClose: () => void; onDone: () => void }) {
+export function PullDialog({ name, onClose, onDone, onPack }: {
+  name: string; onClose: () => void; onDone: () => void;
+  /** Install the engine pack the model needs, right away (its size was shown here). */
+  onPack: (pack: string) => void;
+}) {
   const [plan, setPlan] = useState<PullPlan | null>(null);
+  const [pack, setPack] = useState<PackPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, { done: number; total: number | null; status: string }>>({});
   const [state, setState] = useState<"plan" | "pulling" | "done">("plan");
-  if (!plan && !error) api.plan(name).then(setPlan).catch((e) => setError((e as ApiError).message));
+  if (!plan && !error) api.plan(name).then((p) => {
+    setPlan(p);
+    if (p.pack) api.packPlan(p.pack).then(setPack).catch(() => {});
+  }).catch((e) => setError((e as ApiError).message));
+  const withPack = !!plan?.pack && pack?.bundled !== false;  // the app installs packs; pip users get the command
+  function next() {  // after the model: its engine pack, so the model can run
+    if (plan?.pack && pack?.bundled) { onClose(); onPack(plan.pack); } else onClose();
+  }
 
   async function start() {
     setState("pulling");
@@ -133,7 +165,7 @@ export function PullDialog({ name, onClose, onDone }: { name: string; onClose: (
       await api.pull(name, (e) => {
         if (e.status === "error") setError(e.error ?? "failed");
         else if (e.file) setProgress((p) => ({ ...p, [e.file!]: { done: e.completed ?? 0, total: e.total ?? null, status: e.status } }));
-        if (e.status === "success") { setState("done"); onDone(); }
+        if (e.status === "success") { setState("done"); onDone(); if (plan?.pack && pack?.bundled) next(); }
       });
     } catch (e) { setError((e as ApiError).message); }
   }
@@ -163,14 +195,32 @@ export function PullDialog({ name, onClose, onDone }: { name: string; onClose: (
               </div>
             );
           })}
+          {plan?.pack && (
+            <div className="plan-row">
+              <span>Engine pack <b>{plan.pack}</b>: the program that runs this model</span>
+              <span className="hint">{pack?.download_bytes ? formatBytes(pack.download_bytes) : pack ? "–" : "checking …"}</span>
+              <span className="src">{pack && !pack.bundled ? <>run <code>{pack.command}</code> yourself</> : "installed right after the model"}</span>
+            </div>
+          )}
         </div>
         <div className="modal-foot">
-          {plan && <span className="hint">{plan.download_bytes ? `Download ${formatBytes(plan.download_bytes)}` : "Nothing to download: files exist locally"}</span>}
-          {state === "plan" && <button className="btn primary" disabled={!plan || plan.installed} onClick={start}>{plan?.installed ? "Installed" : "Pull"}</button>}
+          {plan && <span className="hint">{plan.download_bytes ? `Download ${formatBytes(plan.download_bytes + (withPack ? pack?.download_bytes ?? 0 : 0))}`
+            : plan.pack ? "The model is here; its engine pack is not" : "Nothing to download: files exist locally"}</span>}
+          {state === "plan" && plan?.installed && plan.pack && pack?.bundled
+            && <button className="btn primary" onClick={next}>Install engine pack</button>}
+          {state === "plan" && !(plan?.installed && plan.pack && pack?.bundled)
+            && <button className="btn primary" disabled={!plan || plan.installed} onClick={start}>{plan?.installed ? "Installed" : "Pull"}</button>}
           {state === "pulling" && <button className="btn" disabled><span className="spin" /> Pulling …</button>}
           {state === "done" && <button className="btn primary" onClick={onClose}>Done</button>}
         </div>
       </div>
     </div>
   );
+}
+
+/** "org/repo" from what the user typed: org/repo, hf:org/repo, or a huggingface.co link (any page of the repo). */
+export function hfName(text: string): string | null {
+  const t = text.trim().replace(/^hf:/, "").replace(/^https?:\/\/(www\.)?(huggingface\.co|hf\.co)\//, "");
+  const m = t.match(/^([\w.-]+)\/([\w.-]+)/);
+  return m ? `${m[1]}/${m[2]}` : null;
 }

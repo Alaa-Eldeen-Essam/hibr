@@ -1,9 +1,12 @@
 """Engine packs: the Python packages an OCR engine needs (paddle, easyocr, surya, doctr, ...), installed on request.
 
-The desktop app ships a private Python with Hibr but no engines. Packs go into a separate environment in the
-models folder (HIBR_HOME/env, created with --system-site-packages on top of the app's Python), so the app folder
-is never changed, an app update keeps them, and pip resolves versions against what is already installed. The app
-then runs Hibr from that environment.
+The desktop app ships a private Python with Hibr but no engines. Each pack goes into its own environment in the
+models folder (HIBR_HOME/packs/<pack>, made with --system-site-packages on top of the app's Python), so the app
+folder is never changed, an app update keeps them, and one pack can never change the library versions another pack
+uses. The engine runs in a worker started from its pack's environment (hibr.isolation).
+
+Older app versions put every pack into one shared environment (HIBR_HOME/env) and ran Hibr from it; engines found
+there keep working.
 
 When Hibr was installed with pip by the user, Hibr does not change their environment: it only gives the command.
 """
@@ -55,10 +58,13 @@ def requirements(pack: str) -> list[str]:
     return out
 
 
-def _python() -> str:
-    """The Python packs are installed for: the packs env when it exists, else the one running."""
-    py = env_python()
-    return str(py) if py.exists() else sys.executable
+def _python(pack: str | None = None) -> str:
+    """The Python a pack is resolved for: its own environment when it exists, else the one running (the pack's
+    environment is made from it and sees its packages, so pip resolves the same way)."""
+    from . import isolation
+
+    py = isolation.pack_python(pack) if pack else None
+    return str(py) if py and py.exists() else sys.executable
 
 
 def ensure_env() -> Path:
@@ -80,7 +86,7 @@ def plan(pack: str) -> dict:
            "packages": [], "download_bytes": None, "installed": _installed(pack)}
     if not reqs or out["installed"]:
         return out
-    run = subprocess.run([_python(), "-m", "pip", "install", "--dry-run", "--quiet", "--report", "-",
+    run = subprocess.run([_python(pack), "-m", "pip", "install", "--dry-run", "--quiet", "--report", "-",
                           "--disable-pip-version-check", *reqs], capture_output=True, text=True, timeout=300,
                          encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     if run.returncode != 0:
@@ -98,6 +104,11 @@ def plan(pack: str) -> dict:
         out["packages"].append({"name": meta.get("name"), "version": meta.get("version"), "bytes": size})
     out["download_bytes"] = total
     return out
+
+
+def is_installed(pack: str) -> bool:
+    """Can the engine(s) this pack is for run in the running Python?"""
+    return _installed(pack)
 
 
 def _installed(pack: str) -> bool:
@@ -121,12 +132,23 @@ def _importable(req: str) -> bool:
 
 
 def install(pack: str, on_line: Callable[[str], None] | None = None) -> Iterator[str]:
-    """Install `pack` into the packs env (created if needed); yields pip's output lines. Only for the bundled app."""
+    """Install `pack` into its own environment (HIBR_HOME/packs/<pack>); yields pip's output lines. Only for the
+    bundled app. The environment is marked ready only when pip succeeds, so a failed install is never used."""
+    from . import isolation
+
     if pack not in PACKS:
         raise ValueError(f"unknown pack {pack}")
     if not bundled():
         raise PermissionError(f'Hibr was installed with pip: run {plan(pack)["command"]} yourself')
-    py = ensure_env()
+    isolation.stop_workers(pack)
+    target = isolation.pack_dir(pack)
+    (target / isolation.READY).unlink(missing_ok=True)
+    py = isolation.pack_python(pack)
+    if not py.exists():
+        yield f"Creating the {pack} environment in {target}"
+        base = getattr(sys, "_base_executable", None) or sys.executable  # not a venv's own python: its base
+        subprocess.run([base, "-m", "venv", "--system-site-packages", str(target)], check=True,
+                       capture_output=True)
     proc = subprocess.Popen([str(py), "-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", "off",
                              "--no-warn-script-location", *requirements(pack)],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
@@ -139,6 +161,17 @@ def install(pack: str, on_line: Callable[[str], None] | None = None) -> Iterator
             yield line
     if proc.wait() != 0:
         raise RuntimeError(f"pip failed for {pack} (exit {proc.returncode})")
+    (target / isolation.READY).write_text(json.dumps({"pack": pack, "requirements": requirements(pack)}))
+
+
+def remove(pack: str) -> None:
+    """Delete a pack's environment (its models stay)."""
+    import shutil
+
+    from . import isolation
+
+    isolation.stop_workers(pack)
+    shutil.rmtree(isolation.pack_dir(pack), ignore_errors=True)
 
 
 def status() -> list[dict]:

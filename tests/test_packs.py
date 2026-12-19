@@ -44,7 +44,7 @@ def test_models_list_without_engine_packs(tmp_path, monkeypatch):
     import hibr.registry.catalog as cat
 
     monkeypatch.setenv("HIBR_HOME", str(tmp_path))
-    monkeypatch.setattr(cat, "_has", lambda module: False)
+    monkeypatch.setattr(cat, "_has", lambda module, pack=None: False)
     rec = tmp_path / "paddle" / "official_models" / "arabic_PP-OCRv5_mobile_rec"
     rec.mkdir(parents=True)
     (rec / "inference.json").write_bytes(b"x" * 100)
@@ -54,3 +54,11 @@ def test_models_list_without_engine_packs(tmp_path, monkeypatch):
     found = {p.name: p for p in cat.installed_packages()}
     assert found["paddle:ar"].disk_size() == 100 and found["easyocr:arabic"].disk_size() == 50
     assert "easyocr:craft_mlt_25k" not in found
+
+
+def test_missing_engine_hint_fits_the_app_and_pip(monkeypatch):
+    from hibr.errors import EngineNotInstalled
+    monkeypatch.delenv("HIBR_BUNDLED", raising=False)
+    assert "pip install hibr[paddle]" in str(EngineNotInstalled("paddle-vl"))
+    monkeypatch.setenv("HIBR_BUNDLED", "1")
+    assert "Models → Engine packs (surya)" in str(EngineNotInstalled("surya"))
