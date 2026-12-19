@@ -10,6 +10,7 @@ export interface SetupOption {
   licence: string; ready: boolean; downloads: { name: string; bytes: number | null }[];
 }
 export interface SetupInfo { gpu: { kind: "nvidia" | "apple" | null; name: string | null; memory_mb: number | null }; options: SetupOption[] }
+export interface UpdateInfo { enabled: boolean; current: string; latest: string | null; url: string | null; newer: boolean; checked: number | null }
 export interface PackStatus { pack: string; what: string; installed: boolean }
 export interface PackPlan {
   pack: string; what: string; requirements: string[]; bundled: boolean; command: string; installed: boolean;
@@ -89,6 +90,9 @@ export const api = {
   engines: () => call<EngineInfo[]>("/api/engines"),
   models: () => call<ModelInfo[]>("/api/models"),
   catalog: () => call<CatalogItem[]>("/api/catalog"),
+  update: () => call<UpdateInfo>("/api/update"),
+  setUpdateCheck: (enabled: boolean) => call<UpdateInfo>("/api/update", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }),
   packs: () => call<{ bundled: boolean; packs: PackStatus[] }>("/api/packs"),
   packPlan: (pack: string) => call<PackPlan>(`/api/packs/plan?pack=${pack}`),
   /** Streams pip's progress: {status: "line", line} ... then {status: "success" | "error"}. */

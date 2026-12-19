@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.5 (19 Dec 2026)
+
+- Fixed: "Replace" after re-reading an area added the new text instead of replacing the old lines when the page was
+  read by an engine without line positions (LightOn, GLM, Nuqta, most cloud chat models), or when the drawn box cut
+  through a line. Lines are now matched by overlap (half of the line inside the area) or, without positions, by
+  their words; when nothing matches the app says the lines were added.
+- Compare: engines are chosen from one grouped, searchable list (ready on this computer, cloud, needs a download,
+  with a Get button) instead of a crowded row of chips; engines that cannot read the chosen languages are greyed
+  with the reason, and pulled Hugging Face models (`hf:`) and your own server's models are listed. Read and Batch
+  group their engine menus the same way.
+- Update notice: the app tells you when a newer release is out and links to it (one request a day to GitHub's
+  public release list; off in Settings or with `HIBR_NO_UPDATE_CHECK=1`). New `/api/update`.
+- The app shows its developer under the logo, with a link to his GitHub profile.
+
 ## 0.4.4 (18 Dec 2026)
 
 - Settings: each cloud provider's model is chosen from a searchable list in the app's own style (display name and

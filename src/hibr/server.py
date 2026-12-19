@@ -196,6 +196,27 @@ def put_prompt(engine: str, body: PromptBody):
     return get_prompt(engine)
 
 
+@app.get("/api/update")
+def update_check(force: bool = False):
+    """Is a newer Hibr release out? {enabled, current, latest, url, newer, checked}; asks GitHub at most once a day."""
+    from . import updates
+
+    return updates.check(force)
+
+
+class UpdateSetting(BaseModel):
+    enabled: bool
+
+
+@app.put("/api/update")
+def update_setting(body: UpdateSetting):
+    """Turn the daily release check on or off (a JSON body, so browsers must ask first)."""
+    from . import config, updates
+
+    config.set_setting("update_check", None if body.enabled else False)
+    return updates.check()
+
+
 @app.get("/api/catalog")
 def catalog():
     from .registry.catalog import CATALOG, resolve

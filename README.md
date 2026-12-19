@@ -18,11 +18,35 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read.png" alt="Hibr desktop app reading a bilingual Arabic and English invoice" width="900"></p>
 
-Hibr works like Ollama, but for OCR: pull a model, run it on your own computer, and compare it with others.¹
-It gives every OCR engine one interface. Install the engines you want, then read images and PDFs with any of them
-through the same CLI, API, Python library or desktop app, and compare the results.
+**Hibr is like Ollama, but for OCR**:¹ pull an OCR model, run it on your own computer, offline, and compare it with
+others. One interface for 25+ local OCR engines and models (Tesseract, PaddleOCR, EasyOCR, RapidOCR, docTR, Surya,
+GLM-OCR, DeepSeek-OCR, dots.ocr, LightOnOCR, MiniCPM-OCR, Qianfan-OCR, Typhoon OCR, Nuqta, any GGUF vision model
+from Hugging Face) and cloud OCR (Gemini, Claude, OpenAI, Mistral OCR, OpenRouter, Groq, Google Cloud Vision,
+OCR.space), through the same command line, REST API, Python library and desktop app.
+
+- **Local and private:** models download once, with every file and its size shown first; pages never leave your
+  computer unless you pick a cloud engine.
+- **Every language:** 100+ languages across Latin, Arabic, Cyrillic, Devanagari, Chinese, Japanese, Korean, Thai and
+  more; `auto` picks the best installed engine for yours and says why.
+- **Real documents:** line boxes, tables, reading order, and searchable PDFs; fix lines and re-read an area with
+  another engine in the app.
+- **Compare engines** on the same page, side by side, with their speed; benchmarks in seven scripts.
 
 <sub>¹ Hibr is an independent project and is not affiliated with or endorsed by Ollama.</sub>
+
+### How Hibr compares
+
+| | Hibr | Ollama (vision models) | One OCR library (Tesseract, PaddleOCR, …) | Cloud OCR APIs |
+|---|---|---|---|---|
+| Pull models on demand, size shown first | ✅ | ✅ | by hand | – |
+| Classic OCR engines and OCR vision models | ✅ 25+ | general vision models | one engine | one provider |
+| Line boxes, tables, searchable PDF | ✅ | text only | usually boxes | varies |
+| Compare engines side by side | ✅ | – | – | – |
+| Works offline | ✅ | ✅ | ✅ | – |
+| Desktop app to read, fix and save documents | ✅ | chat app | – | web console |
+
+Hibr also works *with* Ollama: point the `server` engine at Ollama (or LM Studio, vLLM) and its vision models
+appear as OCR engines.
 
 ## Install
 
@@ -80,6 +104,7 @@ tables, and right-to-left lines stay right to left.
 
 - **Read:** hover a line to see its box. The footer says which engine `auto` chose and why, and how many lines have
   low confidence; click that count to jump to each one.
+- **Updates:** when a new version is out, the sidebar says so and links to its release page.
 - **Cloud models:** under each cloud key in Settings, pick the model that provider uses: suggestions come from the
   provider's own model list (only the models that read images, where the list says so), or type any name. The
   choice also applies in the CLI (`hibr cloud use <provider> <model>`) and the API.
@@ -196,6 +221,7 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 | `GET`/`PUT /api/cloud-models?provider=…` | A cloud provider's models (its own list) and the one in use; `PUT {"model": "…"}` chooses one, `null` resets |
 | `GET`/`PUT /api/prompts?engine=…` | The prompt an engine reads with (default, saved); `PUT {"prompt": "…"}` saves your own, `null` resets. `/api/ocr` also takes `prompt` for one request |
 | `GET /api/packs` · `GET /api/packs/plan?pack=…` · `POST /api/packs/install` | Engine packs: what is installed, what a pack downloads (sizes from pip), and installing one (desktop app only; streams pip's progress) |
+| `GET`/`PUT /api/update` | Is a newer release out (asks GitHub at most once a day); `PUT {"enabled": false}` switches the check off |
 | `GET /api/setup?langs=de,en` | The first-launch list: the GPU found and every local engine for these languages, ranked, with download sizes |
 | `GET /api/recommend?langs=hi` | What to download when no engine reads these languages (`/api/ocr` answers 424 with `no_engine`) |
 | `GET /api/pull/plan?name=…` · `POST /api/pull` | See the download plan, then pull with streamed progress |
@@ -397,8 +423,9 @@ Planned next, roughly in this order. Ideas and pull requests are welcome in
 ## Licence
 
 Apache-2.0. Each engine and model keeps its own licence (see the table above).
-[Code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md) · Hibr has no telemetry and sends nothing unless you pull a model
-or pick a cloud engine.
+[Code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md) · Hibr has no telemetry. It sends nothing unless you pull a model or pick a cloud engine,
+except one request a day to GitHub's public release list to tell you when a new version is out (nothing about you
+or your documents is sent; switch it off in Settings or with `HIBR_NO_UPDATE_CHECK=1`).
 
 ## Logo
 

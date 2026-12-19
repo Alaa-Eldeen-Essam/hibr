@@ -17,10 +17,22 @@ const isLow = (l: Line) => l.confidence != null && l.confidence < LOW;
 
 /** An area of the page being re-read with another engine. box is in page pixels. */
 interface Area { box: BBox; engine: string; busy: boolean; lines: Line[] | null; text?: string; error?: string }
+/** A line is covered by an area when at least half of its box lies inside it. */
 const inside = (l: Line, b: BBox) => {
   if (!l.bbox) return false;
-  const cx = (l.bbox[0] + l.bbox[2]) / 2, cy = (l.bbox[1] + l.bbox[3]) / 2;
-  return cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3];
+  const w = Math.max(0, Math.min(l.bbox[2], b[2]) - Math.max(l.bbox[0], b[0]));
+  const h = Math.max(0, Math.min(l.bbox[3], b[3]) - Math.max(l.bbox[1], b[1]));
+  const own = Math.max(1, (l.bbox[2] - l.bbox[0]) * (l.bbox[3] - l.bbox[1]));
+  return (w * h) / own >= 0.5;
+};
+const words = (t: string) => new Set(t.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1));
+/** For lines without a box (engines that return text only): the new text covers it when most of its words are in it. */
+const similar = (l: Line, fresh: Set<string>) => {
+  const own = words(l.text);
+  if (!own.size || !fresh.size) return false;
+  let hit = 0;
+  own.forEach((w) => { if (fresh.has(w)) hit++; });
+  return hit / own.size >= 0.6;
 };
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -174,14 +186,18 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     if (!area?.lines || !doc.result) return;
     const fresh = areaLines(area);
     const old = doc.result.pages[page].lines;
-    const first = old.findIndex((l) => inside(l, area.box));
-    const kept = old.filter((l) => !inside(l, area.box));
+    const freshWords = words(fresh.map((l) => l.text).join(" "));
+    const covered = (l: Line) => (l.bbox ? inside(l, area.box) : similar(l, freshWords));
+    const first = old.findIndex(covered);
+    const kept = old.filter((l) => !covered(l));
     let at = first >= 0 ? first : kept.findIndex((l) => l.bbox != null && l.bbox[1] > area.box[1]);
     if (at < 0) at = kept.length;
     const lines = [...kept.slice(0, at), ...fresh, ...kept.slice(at)];
     const pages = doc.result.pages.map((p, i) => (i === page ? { ...p, lines } : p));
     setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
-    ctx.toast(`Replaced ${old.length - kept.length} line(s) with ${fresh.length} from ${area.engine}`);
+    const gone = old.length - kept.length;
+    ctx.toast(gone ? `Replaced ${gone} line(s) with ${fresh.length} from ${area.engine}`
+      : `Added ${fresh.length} line(s): no existing line matched this area, so nothing was removed (edit or delete lines by double-clicking them)`);
     setArea(null);
   }
   const areaRect = drag ? [Math.min(drag[0], drag[2]), Math.min(drag[1], drag[3]), Math.abs(drag[2] - drag[0]), Math.abs(drag[3] - drag[1])]

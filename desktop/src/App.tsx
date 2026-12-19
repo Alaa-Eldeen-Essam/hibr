@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, native, setPort, type EngineInfo, type ModelInfo, type ModelServer } from "./api";
+import { api, native, openLink, setPort, type UpdateInfo, type EngineInfo, type ModelInfo, type ModelServer } from "./api";
 import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun } from "./components/icons";
 import { Batch } from "./views/Batch";
 import { Compare } from "./views/Compare";
@@ -38,6 +38,9 @@ export interface Ctx {
 
 const loadSettings = (): Settings => ({ bin: "", home: "", port: 8765, ...JSON.parse(localStorage.getItem("hibr.settings") ?? "{}") });
 
+/** The developer's GitHub profile, shown under the logo. */
+const AUTHOR = "https://github.com/Alaa-Eldeen-Essam";
+
 export default function App() {
   const [view, setView] = useState<View>(() => (location.hash.replace(/^#\/?/, "").split("?")[0] as View) || "read");
   const [theme, setTheme] = useState(/[?&]theme=(light|dark)/.exec(location.hash)?.[1] ?? localStorage.getItem("hibr.theme") ?? "dark");
@@ -46,6 +49,7 @@ export default function App() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [bundled, setBundled] = useState<string | null>(null);
   const [welcome, setWelcome] = useState(false);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [packing, setPacking] = useState<string | null>(null);
   const [packsDone, setPacksDone] = useState(0);
   const [setups, setSetups] = useState(0);  // bumps when setup ends, so the views start with its languages  // bumps after a pack install, so open views reload
@@ -65,6 +69,8 @@ export default function App() {
     if (location.hash.replace(/^#\/?/, "").split("?")[0] !== view) location.hash = `/${view}`;
   }, [view]);
 
+  // Once the engine runs: is a newer release out? (asks GitHub at most once a day; off in Settings)
+  useEffect(() => { if (server === "ok") api.update().then(setUpdate).catch(() => {}); }, [server]);
   // First launch: the engine answers, no model is installed and setup was never shown (or skipped).
   useEffect(() => {
     if (server === "ok" && modelsLoaded && !models.length && !localStorage.getItem("hibr.welcomed")
@@ -129,10 +135,17 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand"><img src="/hibr-icon.svg" alt="" /><b>hibr</b><span>حبر</span></div>
+        <a className="by" href={AUTHOR} title={AUTHOR}
+           onClick={(e) => { e.preventDefault(); openLink(AUTHOR).catch(() => {}); }}>by Alaa Eldeen Essam</a>
         {nav.map(([id, label, icon]) => (
           <button key={id} className={`nav ${view === id ? "active" : ""}`} onClick={() => setView(id)}>{icon()} {label}</button>
         ))}
         <div className="grow" />
+        {update?.newer && update.url && (
+          <a className="update" href={update.url} title="See what is new and download it"
+             onClick={(e) => { e.preventDefault(); openLink(update.url!).catch(() => {}); }}>
+            <b>Update available</b><span>Hibr {update.latest} · see what's new</span></a>
+        )}
         <button className="nav" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
           {theme === "dark" ? <IconSun /> : <IconMoon />} {theme === "dark" ? "Light theme" : "Dark theme"}
         </button>

@@ -45,5 +45,7 @@ Hibr runs on your computer. It sends nothing anywhere unless you ask it to:
 - A cloud engine (Gemini, Mistral, Claude, OpenAI, OpenRouter) uploads the pages you read with it to that company,
   only after you pick it, using your own API key. The app asks before the first page leaves your computer.
 - The `server` engine sends pages only to the address you set for your own model server.
+- Once a day, Hibr asks GitHub's public release list whether a newer version is out, to show an update notice. No
+  data about you or your documents is sent. Switch it off in Settings or with `HIBR_NO_UPDATE_CHECK=1`.
 
 Hibr has no telemetry, no analytics and no accounts.

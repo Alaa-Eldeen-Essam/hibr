@@ -4,22 +4,38 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hibr"
-version = "0.4.4"
-description = "Hibr (حبر): pull, run and compare OCR models locally, in every language."
+version = "0.4.5"
+description = "Hibr (حبر): like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 authors = [{ name = "Alaa Eldeen Essam" }]
-keywords = ["ocr", "arabic", "document-ai", "tesseract", "paddleocr", "surya", "easyocr"]
+keywords = ["ocr", "optical-character-recognition", "local-ocr", "offline-ocr", "ollama", "document-ai", "pdf-ocr",
+            "searchable-pdf", "multilingual", "tesseract", "paddleocr", "easyocr", "surya", "glm-ocr", "deepseek-ocr",
+            "vision-language-model", "llama-cpp"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Environment :: X11 Applications",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Science/Research",
     "Natural Language :: Arabic",
+    "Natural Language :: Chinese (Simplified)",
     "Natural Language :: English",
+    "Natural Language :: French",
+    "Natural Language :: German",
+    "Natural Language :: Hindi",
+    "Natural Language :: Japanese",
+    "Natural Language :: Russian",
+    "Natural Language :: Spanish",
     "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Text Processing",
+    "Topic :: Multimedia :: Graphics :: Capture :: Scanners",
 ]
 dependencies = ["pillow>=10", "numpy>=1.24", "pypdfium2>=4", "typer>=0.12", "rich>=13"]
 

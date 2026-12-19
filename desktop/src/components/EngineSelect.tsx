@@ -6,38 +6,66 @@ const VARIANTS: Record<string, [string, (pulled: Set<string>) => boolean][]> = {
   surya: [["surya:2.5-f16", (p) => p.has("surya:2.5-f16")]],
   paddle: [["paddle:server", (p) => p.has("paddle-server")], ["paddle:fix", (p) => p.has("paddle-fix")],
            ["paddle:v3", (p) => [...p].some((n) => n.startsWith("paddle-v3:"))]],
-  // Cloud models: nothing to pull, so always listed. Any other model works from the CLI/API as gemini:<model>.
-  gemini: [["gemini:gemini-3-flash-preview", () => true], ["gemini:gemini-4-hydrogen", () => true]],
-  mistral: [["mistral:mistral-medium-latest", () => true], ["mistral:mistral-small-latest", () => true],
-            ["mistral:ministral-8b-latest", () => true]],
-  claude: [["claude:claude-sonnet-5-5", () => true], ["claude:claude-haiku-5-5", () => true]],
-  openai: [["openai:gpt-6.3-astra", () => true], ["openai:gpt-6-luna", () => true]],
-  openrouter: [["openrouter:x-ai/grok-4.7", () => true], ["openrouter:qwen/qwen4-max", () => true],
-               ["openrouter:google/gemini-4-neon", () => true]],
+  "minicpm-ocr": [["minicpm-ocr:q8", (p) => p.has("minicpm-ocr:q8")]],
+  "typhoon-ocr": [["typhoon-ocr:q8", (p) => p.has("typhoon-ocr:q8")]],
 };
-// `server` needs a model name, so it is listed once per model the user's server has (server:<model>).
-const HIDDEN = new Set(["server"]);
+// `server` and `hf` need a model name: they are listed once per model (server:<model>, hf:<org>/<repo>).
+const HIDDEN = new Set(["server", "hf"]);
+// Engines that read without a downloaded model (their models ship inside their package).
+const NO_MODEL = new Set(["rapidocr"]);
 
-/** Engines whose Python package is installed, plus any extra model sizes that are pulled. */
-export function engineOptions(engines: EngineInfo[], models: ModelInfo[], modelServer?: ModelServer | null) {
+export type EngineGroup = "ready" | "cloud" | "download";
+export interface EngineOption { value: string; label: string; group: EngineGroup; note?: string }
+
+/** Is this engine's model on disk (or does it need none)? */
+export function engineReady(name: string, e: EngineInfo | undefined, models: ModelInfo[]) {
+  if (!e?.installed) return false;
+  if (e.cloud || NO_MODEL.has(name)) return true;
+  return models.some((m) => m.engine === name);
+}
+
+/**
+ * Every engine the user can pick, in three groups: ready on this computer (model downloaded, or none needed; also each
+ * pulled hf: model and each model of the user's own server), cloud engines with a key, and engines that still need
+ * a download (their package is installed but not their model).
+ */
+export function engineOptions(engines: EngineInfo[], models: ModelInfo[], modelServer?: ModelServer | null): EngineOption[] {
   const pulled = new Set(models.map((m) => m.name));
-  const out: { value: string; label: string }[] = [{ value: "auto", label: "Auto · best for the languages" }];
+  const out: EngineOption[] = [{ value: "auto", label: "Auto · best for the languages", group: "ready" }];
   for (const e of engines.filter((e) => e.installed && !HIDDEN.has(e.name))) {
-    out.push({ value: e.name, label: e.cloud ? `${e.name} · cloud (uploads the page)` : e.name });
-    for (const [v, ok] of VARIANTS[e.name] ?? [])
-      if (ok(pulled)) out.push({ value: v, label: e.cloud ? `${v} · cloud` : v });
+    if (e.cloud) {
+      out.push({ value: e.name, label: `${e.name} · cloud`, group: "cloud", note: "uploads the page" });
+      continue;
+    }
+    const ready = engineReady(e.name, e, models);
+    out.push({ value: e.name, label: e.name, group: ready ? "ready" : "download", note: ready ? undefined : "model not downloaded" });
+    for (const [v, ok] of VARIANTS[e.name] ?? []) if (ok(pulled)) out.push({ value: v, label: v, group: "ready" });
   }
+  for (const m of models.filter((m) => m.name.startsWith("hf:")))
+    out.push({ value: m.name, label: m.name, group: "ready", note: "Hugging Face model" });
   if (modelServer?.reachable)
-    for (const m of modelServer.models) out.push({ value: `server:${m}`, label: `server:${m} · your server` });
+    for (const m of modelServer.models) out.push({ value: `server:${m}`, label: `server:${m}`, group: "ready", note: "your server" });
   return out;
 }
+
+export const GROUP_LABEL: Record<EngineGroup, string> = {
+  ready: "Ready on this computer", cloud: "Cloud (your key; uploads the page)", download: "Needs a download first",
+};
 
 export function EngineSelect({ value, onChange, engines, models, modelServer }: {
   value: string; onChange: (v: string) => void; engines: EngineInfo[]; models: ModelInfo[]; modelServer?: ModelServer | null;
 }) {
+  const options = engineOptions(engines, models, modelServer);
   return (
     <select className="select" value={value} onChange={(e) => onChange(e.target.value)} title="OCR engine">
-      {engineOptions(engines, models, modelServer).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      {(["ready", "cloud", "download"] as const).map((g) => {
+        const items = options.filter((o) => o.group === g);
+        return items.length ? (
+          <optgroup key={g} label={GROUP_LABEL[g]}>
+            {items.map((o) => <option key={o.value} value={o.value}>{o.label}{o.note && g !== "cloud" ? ` · ${o.note}` : ""}</option>)}
+          </optgroup>
+        ) : null;
+      })}
     </select>
   );
 }

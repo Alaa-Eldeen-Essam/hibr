@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, inTauri, native, openLink, type KeyStatus, type ModelServer } from "../api";
+import { api, ApiError, inTauri, native, openLink, type KeyStatus, type UpdateInfo, type ModelServer } from "../api";
 import type { Ctx, Settings as S } from "../App";
 import { CloudModelPicker } from "../components/CloudModelPicker";
 
 export function Settings({ ctx }: { ctx: Ctx }) {
   const [draft, setDraft] = useState<S>(ctx.settings);
   const changed = JSON.stringify(draft) !== JSON.stringify(ctx.settings);
+  const [updates, setUpdates] = useState<UpdateInfo | null>(null);
+  useEffect(() => { api.update().then(setUpdates).catch(() => {}); }, []);
   const [keys, setKeys] = useState<KeyStatus[]>([]);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const loadKeys = () => api.keys().then(setKeys).catch(() => {});
@@ -143,7 +145,14 @@ export function Settings({ ctx }: { ctx: Ctx }) {
 
           <div className="panel">
             <h2>About</h2>
-            <span className="hint">Hibr (حبر, “ink”) · Apache-2.0 · Engines and models keep their own licences. Everything runs on this computer unless you pick a cloud engine.</span>
+            <span className="hint">Hibr (حبر, “ink”): like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language. Apache-2.0 · Engines and models keep their own licences. Everything runs on this computer unless you pick a cloud engine. Made by <Link url="https://github.com/Alaa-Eldeen-Essam">Alaa Eldeen Essam</Link>.</span>
+            <label className="toggle" style={{ marginTop: 10, display: "flex", gap: 8 }}>
+              <input type="checkbox" checked={updates?.enabled ?? true}
+                     onChange={async (e) => setUpdates(await api.setUpdateCheck(e.target.checked).catch(() => updates))} />
+              Tell me when a new version is out
+              <span className="hint">(asks GitHub's release list once a day; nothing about you or your documents is sent)</span>
+            </label>
+            {updates?.newer && updates.url && <div className="hint">Hibr {updates.latest} is out: <Link url={updates.url}>see what's new</Link></div>}
             <div style={{ marginTop: 10 }}><button className="btn" onClick={ctx.setup}>Run setup again</button>
               <span className="hint" style={{ marginInlineStart: 10 }}>Choose languages and get the engines that suit them.</span></div>
           </div>

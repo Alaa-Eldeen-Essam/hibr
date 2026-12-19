@@ -3,22 +3,19 @@ import { saveLangs, savedLangs } from "../languages";
 import { api, ApiError, cloudConsent, type CompareRow } from "../api";
 import { DropZone, sampleFile } from "../components/DropZone";
 import { engineOptions } from "../components/EngineSelect";
+import { EnginePicker } from "../components/EnginePicker";
 import { LangPicker } from "../components/LangPicker";
 import { IconPlay } from "../components/icons";
 import { LineText } from "../components/LineText";
 import type { Ctx } from "../App";
 import { unreadLangs, type DocState } from "./Read";
 
-/** Engines that read without a downloaded model (their models ship inside their package). */
-const NO_MODEL = new Set(["rapidocr"]);
-
 export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d: DocState) => void }) {
   const options = engineOptions(ctx.engines, ctx.models, ctx.modelServer).filter((o) => o.value !== "auto");
   // Start with up to three engines that can read right now: their model is downloaded, or they need none.
   const [langs, setLangs] = useState<string[]>(savedLangs);
-  const ready = () => options.map((o) => o.value)
-    .filter((v) => !v.includes(":") && (ctx.models.some((m) => m.engine === v) || NO_MODEL.has(v))
-      && !unreadLangs(v, langs, ctx.engines).length).slice(0, 3);
+  const ready = () => options.filter((o) => o.group === "ready").map((o) => o.value)
+    .filter((v) => !v.includes(":") && !unreadLangs(v, langs, ctx.engines).length).slice(0, 3);
   const [picked, setPicked] = useState<string[]>(ready);
   const [rows, setRows] = useState<CompareRow[] | null>(null);
   const [running, setRunning] = useState<string[]>([]);
@@ -73,12 +70,8 @@ export function Compare({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc:
     <>
       <div className="topbar">
         <h1>Compare</h1>
-        {options.map((o) => (
-          <span key={o.value} className={`chip ${picked.includes(o.value) ? "on" : ""}`}
-                onClick={() => setPicked(picked.includes(o.value) ? picked.filter((p) => p !== o.value) : [...picked, o.value])}>
-            {o.label.split(" · ")[0]}{o.label.includes("cloud") && " ☁"}
-          </span>
-        ))}
+        <EnginePicker options={options} value={picked} onChange={setPicked} langs={langs} engines={ctx.engines}
+                      onGet={(name) => { ctx.go("models"); ctx.toast(`Get ${name} in Models: its model is not downloaded yet`); }} />
         <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
         <div className="spacer" />
         <button className="btn primary" disabled={!doc.file || !picked.length || running.length > 0} onClick={run}>
