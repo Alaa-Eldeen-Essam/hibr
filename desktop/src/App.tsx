@@ -52,6 +52,7 @@ export default function App() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [packing, setPacking] = useState<string | null>(null);
   const [autoPack, setAutoPack] = useState(false);  // the pack dialog starts installing at once (after a pull)
+  const [afterPack, setAfterPack] = useState<string | null>(null);  // a model to pull once its pack is in
   const [packsDone, setPacksDone] = useState(0);
   const [setups, setSetups] = useState(0);  // bumps when setup ends, so the views start with its languages  // bumps after a pack install, so open views reload
   const [modelsLoaded, setModelsLoaded] = useState(false);
@@ -122,7 +123,7 @@ export default function App() {
     engines, models, modelServer, settings, server, serverError, bundled, version, home, refresh, toast,
     pull: (name) => setPulling(name),
     setup: () => setWelcome(true),
-    pack: (name) => setPacking(name),
+    pack: (name) => { setAutoPack(true); setPacking(name); },  // the user asked for it: install at once
     go: setView,
     saveSettings: (s) => { localStorage.setItem("hibr.settings", JSON.stringify(s)); setSettings(s); boot(s); },
   };
@@ -168,11 +169,12 @@ export default function App() {
         {view === "settings" && <Settings ctx={ctx} />}
       </main>
       {pulling && <PullDialog name={pulling} onClose={() => setPulling(null)} onDone={refresh}
-                              onPack={(p) => { setAutoPack(true); setPacking(p); }} />}
+                              onPack={(p, then) => { setAutoPack(true); setAfterPack(then ?? null); setPacking(p); }} />}
       {packing && <PackDialog pack={packing} auto={autoPack} onClose={() => { setPacking(null); setAutoPack(false); }} onInstalled={async () => {
         // the pack has its own environment (HIBR_HOME/packs/<pack>): the running engine finds it, so just reload
         await refresh();
         setPacksDone((n) => n + 1);
+        if (afterPack) { setPacking(null); setPulling(afterPack); setAfterPack(null); }  // now its files can be listed
       }} />}
       {welcome && <Welcome key={packsDone} toast={toast} onPack={(name) => setPacking(name)} onDone={(goTo) => {
         localStorage.setItem("hibr.welcomed", "1"); setWelcome(false); setSetups((n) => n + 1); refresh(); if (goTo) setView(goTo);

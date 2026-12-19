@@ -288,7 +288,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
             <input type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) open(f); }} />
           </label>
         )}
-        <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
+        <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} />
         <PromptButton engine={engine} engines={ctx.engines} toast={ctx.toast} />
         <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
         <label className="toggle" title="Re-read lines with numbers from enhanced crops (slower, fixes digits)">
@@ -350,7 +350,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
               {area && (
                 <div className="area-bar">
                   <span>Re-read with</span>
-                  <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} />
+                  <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} />
                   <button className="btn primary" disabled={area.busy} onClick={readArea}>{area.busy ? <span className="spin" /> : <IconPlay />} Read</button>
                   {area.lines && <button className="btn" onClick={replaceArea} disabled={!area.text?.trim()}>Replace</button>}
                   {area.lines && loose().length > 0 && (

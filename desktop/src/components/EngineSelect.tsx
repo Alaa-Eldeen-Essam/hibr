@@ -60,12 +60,18 @@ export const GROUP_LABEL: Record<EngineGroup, string> = {
   ready: "Ready on this computer", cloud: "Cloud (your key; uploads the page)", download: "Needs a download first",
 };
 
-export function EngineSelect({ value, onChange, engines, models, modelServer }: {
+export function EngineSelect({ value, onChange, engines, models, modelServer, onPack }: {
   value: string; onChange: (v: string) => void; engines: EngineInfo[]; models: ModelInfo[]; modelServer?: ModelServer | null;
+  /** Install an engine pack: called when the user picks an engine whose model is here but whose pack is not. */
+  onPack?: (pack: string) => void;
 }) {
   const options = engineOptions(engines, models, modelServer);
+  function pick(v: string) {
+    onChange(v);
+    if (options.find((o) => o.value === v)?.note === PACK_MISSING) onPack?.(v.split(":")[0].split("-")[0]);
+  }
   return (
-    <select className="select" value={value} onChange={(e) => onChange(e.target.value)} title="OCR engine">
+    <select className="select" value={value} onChange={(e) => pick(e.target.value)} title="OCR engine">
       {(["ready", "cloud", "download"] as const).map((g) => {
         const items = options.filter((o) => o.group === g);
         return items.length ? (

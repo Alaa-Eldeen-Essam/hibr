@@ -7,6 +7,6 @@ from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, NoEngine, 
 from .ocr import OCR, list_engines, read
 from .result import Line, Page, Result
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 __all__ = ["OCR", "read", "list_engines", "Result", "Page", "Line",
            "HibrError", "EngineNotInstalled", "ModelNotInstalled", "UnsupportedLanguage", "NoEngine"]

@@ -36,6 +36,8 @@
   .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; text-decoration: none; font-weight: 600; border: 1px solid var(--line); color: var(--text); }
   .btn.primary { background: var(--accent); color: var(--ink); border-color: var(--accent); }
   .hero { margin: 40px auto 8px; width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--line); }
+  .video { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+  .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .cap { text-align: center; color: var(--muted); font-size: 15px; margin: 0 0 48px; }
   h2 { font-size: 28px; margin: 56px 0 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
@@ -69,6 +71,12 @@
 <img class="hero" src="hero.png" width="1920" height="759"
      alt="Hibr OCR reading a Japanese invoice, a Hindi rent receipt and an English invoice, with a box around every line it found">
 <p class="cap">The same app reading Japanese, Hindi and English. Hibr picks the best installed engine for each language.</p>
+
+<h2>Watch the 6-minute walkthrough</h2>
+<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/Gw3_e3u_kMw" title="Hibr OCR walkthrough"
+  allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>
+<p class="cap">Install, pick engines for your languages, read, fix, save a searchable PDF, compare engines.
+  <a href="https://youtu.be/Gw3_e3u_kMw">Open on YouTube</a></p>
 
 <h2>What Hibr does</h2>
 <div class="grid">

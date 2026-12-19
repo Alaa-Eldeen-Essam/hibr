@@ -19,6 +19,8 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/hero.png" alt="Hibr OCR reading a Japanese invoice, a Hindi rent receipt and an English invoice, with a box around every line it found" width="900"></p>
 
+<p align="center"><a href="https://youtu.be/Gw3_e3u_kMw"><b>▶ Watch the 6-minute walkthrough</b></a>: install, pick engines, read, fix, save and compare.</p>
+
 **Hibr is like Ollama, but for OCR**:¹ pull an OCR model, run it on your own computer, offline, and compare it with
 others. One interface for 25+ local OCR engines and models (Tesseract, PaddleOCR, EasyOCR, RapidOCR, docTR, Surya,
 GLM-OCR, DeepSeek-OCR, dots.ocr, LightOnOCR, MiniCPM-OCR, Qianfan-OCR, Typhoon OCR, Nuqta, any GGUF vision model

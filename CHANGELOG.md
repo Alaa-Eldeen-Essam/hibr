@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 (19 Dec 2026)
+
+- A 6-minute walkthrough video, linked from the README and the website: https://youtu.be/Gw3_e3u_kMw
+- Picking an engine whose model is here but whose engine pack is not installs the pack at once. Paddle and EasyOCR
+  models, whose files their own library names, install their pack first and then show the model's files.
+
 ## 0.5.0 (19 Dec 2026)
 
 - **Engines can no longer break each other.** Each engine pack is installed into its own Python environment

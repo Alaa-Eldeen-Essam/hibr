@@ -142,8 +142,8 @@ export function Models({ ctx }: { ctx: Ctx }) {
 /** Pull dialog: shows the plan (files, sizes, sources, licence), asks, then streams progress. */
 export function PullDialog({ name, onClose, onDone, onPack }: {
   name: string; onClose: () => void; onDone: () => void;
-  /** Install the engine pack the model needs, right away (its size was shown here). */
-  onPack: (pack: string) => void;
+  /** Install the engine pack the model needs, right away (its size was shown here); `then`: pull this model after. */
+  onPack: (pack: string, then?: string) => void;
 }) {
   const [plan, setPlan] = useState<PullPlan | null>(null);
   const [pack, setPack] = useState<PackPlan | null>(null);
@@ -199,16 +199,20 @@ export function PullDialog({ name, onClose, onDone, onPack }: {
             <div className="plan-row">
               <span>Engine pack <b>{plan.pack}</b>: the program that runs this model</span>
               <span className="hint">{pack?.download_bytes ? formatBytes(pack.download_bytes) : pack ? "–" : "checking …"}</span>
-              <span className="src">{pack && !pack.bundled ? <>run <code>{pack.command}</code> yourself</> : "installed right after the model"}</span>
+              <span className="src">{pack && !pack.bundled ? <>run <code>{pack.command}</code> yourself</>
+                : plan.pack_first ? "installed first; then Hibr lists this model's files and sizes" : "installed right after the model"}</span>
             </div>
           )}
         </div>
         <div className="modal-foot">
           {plan && <span className="hint">{plan.download_bytes ? `Download ${formatBytes(plan.download_bytes + (withPack ? pack?.download_bytes ?? 0 : 0))}`
+            : plan.pack_first ? `Engine pack ${pack?.download_bytes ? formatBytes(pack.download_bytes) : ""} first, then the model`
             : plan.pack ? "The model is here; its engine pack is not" : "Nothing to download: files exist locally"}</span>}
           {state === "plan" && plan?.installed && plan.pack && pack?.bundled
             && <button className="btn primary" onClick={next}>Install engine pack</button>}
-          {state === "plan" && !(plan?.installed && plan.pack && pack?.bundled)
+          {state === "plan" && plan?.pack_first && pack?.bundled
+            && <button className="btn primary" onClick={() => { onClose(); onPack(plan.pack!, name); }}>Install engine, then pull</button>}
+          {state === "plan" && !(plan?.installed && plan.pack && pack?.bundled) && !plan?.pack_first
             && <button className="btn primary" disabled={!plan || plan.installed} onClick={start}>{plan?.installed ? "Installed" : "Pull"}</button>}
           {state === "pulling" && <button className="btn" disabled><span className="spin" /> Pulling …</button>}
           {state === "done" && <button className="btn primary" onClick={onClose}>Done</button>}

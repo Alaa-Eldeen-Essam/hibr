@@ -264,6 +264,12 @@ def pull_plan(name: str):
     """What `POST /api/pull` would download. Nothing is fetched."""
     try:
         pkg, specs, files = _plan(name)
+    except ImportError as e:  # paddle and easyocr name their model files themselves: their pack comes first
+        pack = _missing_pack(name.split(":")[0])
+        if not pack:
+            raise _http_error(e)
+        return {"name": name, "description": f"Needs the {pack} engine pack first: it names this model's files",
+                "licence": "", "installed": False, "download_bytes": 0, "files": [], "pack": pack, "pack_first": True}
     except Exception as e:
         raise _http_error(e)
     missing = [s for s in specs if not s.exists() and not s.local_source()]

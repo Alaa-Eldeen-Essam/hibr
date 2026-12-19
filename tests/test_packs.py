@@ -62,3 +62,17 @@ def test_missing_engine_hint_fits_the_app_and_pip(monkeypatch):
     assert "pip install hibr[paddle]" in str(EngineNotInstalled("paddle-vl"))
     monkeypatch.setenv("HIBR_BUNDLED", "1")
     assert "Models → Engine packs (surya)" in str(EngineNotInstalled("surya"))
+
+
+def test_pull_plan_asks_for_the_pack_first_when_its_library_names_the_files(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from hibr import server
+    from hibr.registry import catalog
+
+    def resolve(name):
+        raise ModuleNotFoundError("No module named 'paddleocr'")
+    monkeypatch.setattr(catalog, "resolve", resolve)
+    monkeypatch.setattr(server, "_missing_pack", lambda engine: "paddle" if engine.startswith("paddle") else None)
+    plan = TestClient(server.app).get("/api/pull/plan", params={"name": "paddle:de"}).json()
+    assert plan["pack"] == "paddle" and plan["pack_first"] is True and plan["files"] == []

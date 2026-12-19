@@ -35,7 +35,9 @@ export interface CatalogItem {
 export interface PlanFile { file: string; size: number | null; installed: boolean; source: string }
 export interface PullPlan { name: string; description: string; licence: string; installed: boolean; download_bytes: number; files: PlanFile[];
   /** The engine pack this model's engine still needs: Pull installs it right after the model. */
-  pack?: string | null }
+  pack?: string | null;
+  /** The pack must be installed before the model's files can be listed (paddle, easyocr). */
+  pack_first?: boolean }
 export interface PreviewPage { width: number; height: number; ocr_width: number; ocr_height: number; png: string }
 export interface Preview { page_count: number; pages: PreviewPage[] }
 export interface CompareRow { engine: string; text?: string; seconds?: number; error?: string; pages?: Page[] }
