@@ -22,9 +22,9 @@
 <p align="center"><a href="https://youtu.be/Gw3_e3u_kMw"><b>▶ Watch the 6-minute walkthrough</b></a>: install, pick engines, read, fix, save and compare.</p>
 
 **Hibr is like Ollama, but for OCR**:¹ pull an OCR model, run it on your own computer, offline, and compare it with
-others. One interface for 25+ local OCR engines and models (Tesseract, PaddleOCR, EasyOCR, RapidOCR, docTR, Surya,
+others. One interface for 25+ OCR engines and models: 17 local (Tesseract, PaddleOCR, EasyOCR, RapidOCR, docTR, Surya,
 GLM-OCR, DeepSeek-OCR, dots.ocr, LightOnOCR, MiniCPM-OCR, Qianfan-OCR, Typhoon OCR, Nuqta, any GGUF vision model
-from Hugging Face) and cloud OCR (Gemini, Claude, OpenAI, Mistral OCR, OpenRouter, Groq, Google Cloud Vision,
+from Hugging Face) and 8 cloud (Gemini, Claude, OpenAI, Mistral OCR, OpenRouter, Groq, Google Cloud Vision,
 OCR.space), through the same command line, REST API, Python library and desktop app.
 
 - **Local and private:** models download once, with every file and its size shown first; pages never leave your
@@ -42,7 +42,7 @@ OCR.space), through the same command line, REST API, Python library and desktop 
 | | Hibr | Ollama (vision models) | One OCR library (Tesseract, PaddleOCR, …) | Cloud OCR APIs |
 |---|---|---|---|---|
 | Pull models on demand, size shown first | ✅ | ✅ | by hand | – |
-| Classic OCR engines and OCR vision models | ✅ 25+ | general vision models | one engine | one provider |
+| Classic OCR engines and OCR vision models | ✅ 17 local + 8 cloud | general vision models | one engine | one provider |
 | Line boxes, tables, searchable PDF | ✅ | text only | usually boxes | varies |
 | Compare engines side by side | ✅ | – | – | – |
 | Works offline | ✅ | ✅ | ✅ | – |
@@ -422,7 +422,8 @@ with every engine's times) are in [docs/benchmark.md](https://github.com/Alaa-El
 ## Future work
 
 Planned next, roughly in this order. Ideas and pull requests are welcome in
-[Issues](https://github.com/Alaa-Eldeen-Essam/hibr/issues).
+[Issues](https://github.com/Alaa-Eldeen-Essam/hibr/issues); [CONTRIBUTING.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CONTRIBUTING.md)
+explains how to set up, run the tests and add an engine.
 
 | What | Why |
 |---|---|

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- README and website: the engine count now says what it is, 17 local and 8 cloud (25 in all), instead of
+  "25+ local". The README links CONTRIBUTING.md, and the GitHub repo links the website.
+
 ## 0.5.1 (19 Dec 2026)
 
 - A 6-minute walkthrough video, linked from the README and the website: https://youtu.be/Gw3_e3u_kMw
