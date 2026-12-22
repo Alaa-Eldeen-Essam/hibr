@@ -95,7 +95,7 @@ export function Welcome({ onDone, toast, onPack }: { onDone: (goTo?: "read" | "s
           {step === "langs" && (
             <div style={{ padding: "6px 0 120px" }}>
               <LangPicker value={langs} onChange={setLangs} placeholder="Choose languages" />
-              <p className="hint">Pick every language that appears in your documents (for example Arabic + English).</p>
+              <p className="hint">Pick every language that appears in your documents (for example French + English).</p>
             </div>
           )}
 

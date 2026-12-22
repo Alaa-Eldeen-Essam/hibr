@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, native, openLink, setPort, type UpdateInfo, type EngineInfo, type ModelInfo, type ModelServer } from "./api";
-import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun } from "./components/icons";
+import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun, IconUsage } from "./components/icons";
 import { Batch } from "./views/Batch";
 import { Compare } from "./views/Compare";
 import { Models, PullDialog } from "./views/Models";
@@ -8,9 +8,10 @@ import { Welcome } from "./components/Welcome";
 import { PackDialog } from "./components/PackDialog";
 import { Read, type DocState } from "./views/Read";
 import { Settings } from "./views/Settings";
+import { Usage } from "./views/Usage";
 
 export interface Settings { bin: string; home: string; port: number }
-type View = "read" | "compare" | "batch" | "models" | "settings";
+type View = "read" | "compare" | "batch" | "models" | "usage" | "settings";
 
 export interface Ctx {
   engines: EngineInfo[];
@@ -137,7 +138,7 @@ export default function App() {
 
   const nav: [View, string, () => React.ReactElement][] = [
     ["read", "Read", () => <IconRead />], ["compare", "Compare", () => <IconCompare />], ["batch", "Batch", () => <IconBatch />],
-    ["models", "Models", () => <IconModels />], ["settings", "Settings", () => <IconSettings />],
+    ["models", "Models", () => <IconModels />], ["usage", "Usage", () => <IconUsage />], ["settings", "Settings", () => <IconSettings />],
   ];
 
   return (
@@ -173,6 +174,7 @@ export default function App() {
         {view === "compare" && <Compare key={`c${setups}`} ctx={ctx} doc={cmpDoc} setDoc={setCmpDoc} />}
         {view === "batch" && <Batch key={`b${setups}`} ctx={ctx} />}
         {view === "models" && <Models ctx={ctx} />}
+        {view === "usage" && <Usage ctx={ctx} />}
         {view === "settings" && <Settings ctx={ctx} />}
       </main>
       {pulling && <PullDialog name={pulling} onClose={() => setPulling(null)} onDone={refresh}

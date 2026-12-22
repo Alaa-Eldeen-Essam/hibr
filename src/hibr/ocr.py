@@ -101,7 +101,7 @@ class OCR:
 
     def read_images(self, images: list) -> Result:
         """OCR already-loaded page images (PIL). `read()` is load_pages() + this."""
-        from . import cache
+        from . import cache, usage
 
         self._use_prompt()
         result = Result(engine=self.engine.name, languages=self.langs)
@@ -109,6 +109,7 @@ class OCR:
         for i, image in enumerate(images):
             k = cache.key(image, self._cache_settings()) if use_cache else None
             if k and (hit := cache.get(k, i)):
+                usage.record(self.engine, cached=True)
                 result.pages.append(hit)
                 continue
             t = time.perf_counter()
@@ -116,9 +117,8 @@ class OCR:
                 from .preprocess import get as pipeline
 
                 image = pipeline(self.clean)(image)
-            self.engine.last_raw = None
             try:
-                lines, used = self.engine.read_image(image), None
+                lines, used = usage.metered(self.engine, image), None
             except Exception as e:
                 if not self.fallback:
                     raise
@@ -134,7 +134,7 @@ class OCR:
             if self.fix_digits:
                 normalize_page(page)
             if self.refine_numbers:
-                refine_numeric_lines(page, image, self.engine.read_image, RefineOptions())
+                refine_numeric_lines(page, image, lambda crop: usage.metered(self.engine, crop, "refine"), RefineOptions())
             page.seconds = round(time.perf_counter() - t, 3)
             if k:
                 cache.put(k, page)
@@ -143,6 +143,7 @@ class OCR:
 
     def _read_with_fallback(self, image, error: Exception):
         """The chosen engine failed on this page: try the other installed engines for these languages, in auto order."""
+        from . import usage
         from .config import has_gpu
 
         tried = [f"{self.engine.name}: {type(error).__name__}: {error}"]
@@ -153,7 +154,7 @@ class OCR:
             try:
                 if name not in self._fallbacks:
                     self._fallbacks[name] = make_engine(cls, self.langs, "auto")
-                return self._fallbacks[name].read_image(image), f"{name} ({self.engine.name} failed: {error})"[:200]
+                return usage.metered(self._fallbacks[name], image), f"{name} ({self.engine.name} failed: {error})"[:200]
             except Exception as e:
                 tried.append(f"{name}: {type(e).__name__}: {e}")
         raise HibrError("Every engine failed on this page:\n" + "\n".join(tried)) from error

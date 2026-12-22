@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 (22 Dec 2026)
+
+- **Cloud costs and a monthly limit.** Every cloud read is counted with its tokens and an estimated cost, from the
+  providers' published prices (OpenRouter's exact cost). `hibr cloud limit 5` stops cloud reads once the month's estimate
+  reaches it; `hibr cloud price <provider>:<model>` sets a price of your own. `PUT /api/usage/limit` and `/api/usage/price`.
+- **Usage page** in the app and `hibr usage`: pages, cache hits, fields, seconds a page, tokens and cost per engine and
+  month. Kept on your computer in HIBR_HOME/usage, without file names or text; `HIBR_NO_USAGE=1` keeps nothing.
+- **Watch a folder.** `hibr watch <folder>`, a panel in the app's Batch page, and `POST /api/watch`: every image or PDF
+  that arrives is read once it is complete, and its result is saved. A bad file is reported and the rest go on.
+- `hibr batch -f page` skips files with several pages that were already read.
+
 ## 0.7.0 (22 Dec 2026)
 
 - **Named fields as JSON.** Name what you want (an invoice number, a date, a total) and get the values: a Fields tab in

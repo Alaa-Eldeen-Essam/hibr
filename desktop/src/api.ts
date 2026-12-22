@@ -5,6 +5,9 @@ export interface Line { text: string; bbox: BBox | null; confidence: number | nu
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown; cached?: boolean; fallback?: string | null }
 export interface FieldValue { value: string | null; page: number | null; box: BBox | null; found: boolean | null; problem: string | null }
 export interface FieldsResult { engine: string; values: Record<string, string | null>; fields: Record<string, FieldValue>; note: string | null; /** set by the app */ pageCount: number }
+export interface UsageRow { engine: string; model: string | null; cloud: boolean; pages: number; cached: number; fields: number; failed: number; seconds: number | null; input_tokens: number; output_tokens: number; cost: number | null; unpriced: number }
+export interface UsageSummary { month: string; months: string[]; limit: number | null; spent: number; unpriced: number; pages: number; cached: number; engines: UsageRow[]; enabled: boolean }
+export interface WatchState { running: boolean; folder?: string; out?: string; engine?: string; files: { name: string; error: string | null; time: number; saved: string | null }[] }
 export interface CacheStats { entries: number; bytes: number; folder: string; enabled: boolean }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean; prompt: string | null }
@@ -136,6 +139,16 @@ export const api = {
   modelServer: () => call<ModelServer>("/api/server"),
   setModelServer: (url: string | null) => call<ModelServer>("/api/server", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }),
+  usage: (month?: string) => call<UsageSummary>(`/api/usage${month ? `?month=${month}` : ""}`),
+  setCloudLimit: (usd: number | null) => call<UsageSummary>("/api/usage/limit", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usd }) }),
+  setPrice: (name: string, price: { input?: number; output?: number; page?: number }) => call<unknown>("/api/usage/price", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, ...price }) }),
+  clearUsage: () => call<{ months: number }>("/api/usage", { method: "DELETE" }),
+  watch: () => call<WatchState>("/api/watch"),
+  startWatch: (o: { folder: string; engine: string; langs: string; format: string }) => call<WatchState>("/api/watch", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),
+  stopWatch: () => call<WatchState>("/api/watch", { method: "DELETE" }),
   cacheStats: () => call<CacheStats>("/api/cache"),
   clearCache: () => call<{ removed: number }>("/api/cache", { method: "DELETE" }),
   serverSuggestions: () => call<ServerSuggestion[]>("/api/server/suggestions"),

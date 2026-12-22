@@ -128,6 +128,9 @@ def parse(text: str, names: list[str]) -> dict[str, str | None]:
 
 
 def _ask(engine, image, names: list[str]) -> dict[str, str | None]:
+    import time
+
+    from . import usage
     from .engines.vlm import GGUFOCR
 
     template = json.dumps({n: "" for n in names}, ensure_ascii=False, indent=1)
@@ -135,10 +138,12 @@ def _ask(engine, image, names: list[str]) -> dict[str, str | None]:
         from .runtime.llama import get_server
 
         prompt = (GLM_PROMPT if engine.name == "glm-ocr" else PROMPT) + template
+        t = time.perf_counter()
         text = get_server(engine.package).chat(image, prompt, 200 + 80 * len(names), engine.text_first, _schema(names))
+        usage.record(engine, time.perf_counter() - t, "fields")
     else:
         engine.prompt = PROMPT + template
-        engine.read_image(image)
+        usage.metered(engine, image, "fields")
         text = _reply_text(engine.last_raw)
     return parse(text, names)
 

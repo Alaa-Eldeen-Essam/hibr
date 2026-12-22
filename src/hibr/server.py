@@ -22,7 +22,7 @@ import threading
 import time
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
@@ -491,6 +491,155 @@ def server_pull(req: ServerPull):
             events.close()  # the app cancelled: stop reading from Ollama
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+# ---------------------------------------------------------------- usage and the cloud limit
+
+
+class Limit(BaseModel):
+    usd: Optional[float] = None  # null: no limit
+
+
+class Price(BaseModel):
+    name: str  # provider:model
+    input: Optional[float] = None  # USD per million tokens
+    output: Optional[float] = None
+    page: Optional[float] = None  # USD per page; all null: back to the price Hibr knows
+
+
+@app.get("/api/usage")
+def get_usage(month: Optional[str] = None):
+    """Pages, cache hits, tokens and estimated cloud cost per engine for a month (2026-12), and the monthly limit."""
+    from . import usage
+
+    try:
+        return usage.summary(month)
+    except HibrError as e:
+        raise _http_error(e)
+
+
+@app.put("/api/usage/limit")
+def put_limit(req: Limit):
+    """Set the monthly cloud limit in USD: cloud reads stop once the estimate reaches it."""
+    from . import usage
+
+    try:
+        usage.set_limit(req.usd)
+    except HibrError as e:
+        raise _http_error(e)
+    return usage.summary()
+
+
+@app.put("/api/usage/price")
+def put_price(req: Price):
+    """Your own price for a cloud model. Counts already made keep the cost they had."""
+    from . import usage
+
+    try:
+        usage.set_price(req.name, req.input, req.output, req.page)
+    except HibrError as e:
+        raise _http_error(e)
+    return {"name": req.name, "price": usage.price(*req.name.split(":", 1))}
+
+
+@app.delete("/api/usage")
+def clear_usage():
+    """Delete every count."""
+    from . import usage
+
+    return {"months": usage.clear()}
+
+
+# ---------------------------------------------------------------- watch folder
+
+
+class WatchRequest(BaseModel):
+    folder: str
+    out: Optional[str] = None  # default: <folder>/hibr-out
+    engine: str = "auto"
+    langs: str = "en"
+    format: str = "md"
+    clean: Optional[str] = None
+
+
+_watch: dict = {"job": None, "thread": None, "info": None, "files": []}
+_watch_lock = threading.Lock()
+
+
+def _this_computer(request: Request) -> None:
+    """Folders are read and written by path, so only programs on this computer may ask (also with --host 0.0.0.0)."""
+    if request.client and request.client.host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(403, "The watch folder can only be used on the computer Hibr runs on")
+
+
+def _watch_state() -> dict:
+    running = bool(_watch["thread"] and _watch["thread"].is_alive() and not _watch["job"].stop.is_set())
+    return {"running": running, **(_watch["info"] or {}), "files": _watch["files"][-50:][::-1]}
+
+
+@app.get("/api/watch")
+def get_watch(request: Request):
+    """The watched folder, if any, and the last files read (newest first)."""
+    _this_computer(request)
+    return _watch_state()
+
+
+@app.post("/api/watch")
+def start_watch(req: WatchRequest, request: Request):
+    """Watch one folder: every image or PDF that arrives is read and its result saved. Runs until DELETE /api/watch or
+    until Hibr stops. Starting again replaces the folder watched before."""
+    from pathlib import Path
+
+    from .batch import OUT_SUFFIX, Watch, target_for
+
+    _this_computer(request)
+    folder = Path(req.folder).expanduser()
+    if not folder.is_dir():
+        raise HTTPException(422, f"No folder at {folder}")
+    if req.format not in OUT_SUFFIX:
+        raise HTTPException(422, f"format must be one of {', '.join(OUT_SUFFIX)}")
+    out = Path(req.out).expanduser() if req.out else folder / "hibr-out"
+    if out == folder:
+        raise HTTPException(422, "Save the results in another folder than the one watched")
+    try:
+        _cleaned([], req.clean)
+        name = _engine(req.engine, req.langs, "auto")[0].name  # a missing engine or model fails here, not per file
+    except Exception as e:
+        raise _http_error(e)
+    files: list[dict] = []
+
+    def read(f):
+        images = _cleaned(load_pages(f), req.clean)
+        reader, lock = _engine(req.engine, req.langs, "auto")
+        with lock:
+            reader.refine_numbers, reader.fix_digits, reader.layout, reader.keep_raw = False, True, False, False
+            reader._prompt, reader.cache = None, True
+            return reader.read_images(images), images
+
+    def on(f, error):
+        files.append({"name": str(f.relative_to(folder)), "error": error, "time": time.time(),
+                      "saved": None if error else str(target_for(f, folder, out, req.format))})
+        del files[:-500]
+
+    with _watch_lock:
+        if _watch["job"]:
+            _watch["job"].stop.set()
+        job = Watch(folder, out, read, req.format, on=on)
+        thread = threading.Thread(target=job.run, daemon=True)
+        _watch.update(job=job, thread=thread, files=files, info={
+            "folder": str(folder), "out": str(out), "engine": name, "langs": req.langs, "format": req.format})
+        thread.start()
+        return _watch_state()
+
+
+@app.delete("/api/watch")
+def stop_watch(request: Request):
+    """Stop watching. The file being read is finished first."""
+    _this_computer(request)
+    with _watch_lock:
+        if _watch["job"]:
+            _watch["job"].stop.set()
+        return _watch_state()
 
 
 # ---------------------------------------------------------------- result cache

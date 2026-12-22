@@ -4,6 +4,7 @@ import { api, ApiError, cloudConsent, inTauri, native, saveFile } from "../api";
 import { ACCEPT } from "../components/DropZone";
 import { EngineSelect } from "../components/EngineSelect";
 import { LangPicker } from "../components/LangPicker";
+import { WatchPanel } from "../components/WatchPanel";
 import { IconPlay, IconUpload, IconX } from "../components/icons";
 import type { Ctx } from "../App";
 
@@ -120,6 +121,7 @@ export function Batch({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
         )}
+        <WatchPanel ctx={ctx} engine={engine} langs={langs} format={format} />
       </div>
     </>
   );

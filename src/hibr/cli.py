@@ -366,7 +366,9 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
             target.write_text(result.to_page_xml(p.index, file.name), encoding="utf-8")
             err.print(f"[green]✓[/] {target}")
         return
-    text = _render(result, fmt, file.name)
+    from .batch import render
+
+    text = render(result, fmt, file.name)
     if text is None:
         _fail("--format must be text, md, json, pdf, hocr, alto or page")
     if out:
@@ -441,20 +443,6 @@ def fields_cmd(file: Path = typer.Argument(..., exists=True, help="Image or PDF"
     err.print(f"[dim]{r.engine}[/]")
 
 
-OUT_SUFFIX = {"md": ".md", "text": ".txt", "json": ".json", "pdf": ".ocr.pdf", "hocr": ".hocr", "alto": ".alto.xml",
-              "page": ".page.xml"}
-
-
-def _render(result, fmt: str, name: str) -> str | None:
-    """The result as text in one of the text formats (pdf is written separately)."""
-    if fmt == "page":
-        return result.to_page_xml(0, name)
-    make = {"text": lambda: result.text, "md": result.to_markdown, "json": lambda: result.to_json(indent=2),
-            "hocr": result.to_hocr, "alto": result.to_alto}.get(fmt)
-    return make() if make else None
-INPUTS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
-
-
 @app.command()
 def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help="Folder of images and PDFs"),
           out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output folder (default: <folder>/hibr-out)"),
@@ -476,11 +464,12 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
     from .inputs import load_pages
     from .ocr import OCR
 
+    from .batch import OUT_SUFFIX, inputs, is_done, target_for, write
+
     if fmt not in OUT_SUFFIX:
-        _fail("--format must be md, text, json or pdf")
+        _fail(f"--format must be one of {', '.join(OUT_SUFFIX)}")
     out = out or folder / "hibr-out"
-    files = sorted(p for p in (folder.rglob("*") if recursive else folder.glob("*"))
-                   if p.is_file() and p.suffix.lower() in INPUTS and out not in p.parents)
+    files = inputs(folder, out, recursive)
     if not files:
         _fail(f"No images or PDFs in {folder}")
     try:
@@ -496,8 +485,8 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
                   console=err) as bar:
         task = bar.add_task(f"Reading with {ocr.name}", total=len(files))
         for f in files:
-            target = out / f.relative_to(folder).with_suffix(OUT_SUFFIX[fmt])
-            if target.exists() and not overwrite:
+            target = target_for(f, folder, out, fmt)
+            if is_done(target, fmt) and not overwrite:
                 skipped += 1
                 bar.advance(task)
                 continue
@@ -507,17 +496,7 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
                 if any(p.fallback for p in result.pages):
                     bar.console.print(f"[yellow]{f.relative_to(folder)}:[/] " + "; ".join(
                         f"page {p.index + 1} read by {p.fallback}" for p in result.pages if p.fallback))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if fmt == "pdf":
-                    from .pdf import searchable_pdf
-
-                    target.write_bytes(searchable_pdf(result, images))
-                elif fmt == "page" and len(result.pages) > 1:
-                    for p in result.pages:
-                        target.with_name(f"{f.stem}.p{p.index + 1}.page.xml").write_text(
-                            result.to_page_xml(p.index, f.name), encoding="utf-8")
-                else:
-                    target.write_text(_render(result, fmt, f.name), encoding="utf-8")
+                write(result, images, target, fmt, f.name)
                 done += 1
             except Exception as e:  # one bad file must not stop the batch
                 failed.append((f, f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"))
@@ -527,6 +506,80 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
         err.print(f"[red]✗[/] {f.relative_to(folder)}: {why}")
     if failed:
         raise typer.Exit(1)
+
+
+@app.command()
+def watch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help="Folder to watch for images and PDFs"),
+          out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output folder (default: <folder>/hibr-out)"),
+          model: str = typer.Option("auto", "--model", "-m", help="Engine, e.g. surya, glm-ocr, gemini"),
+          lang: str = typer.Option("en", "--lang", "-l", help="Languages, e.g. fr,en"),
+          fmt: str = typer.Option("md", "--format", "-f", help="md | text | json | pdf (searchable) | hocr | alto | page"),
+          recursive: bool = typer.Option(False, "--recursive", "-r", help="Include sub-folders"),
+          layout: bool = typer.Option(False, "--layout", help="Label lines and fix reading order (needs paddle-layout)"),
+          clean: Optional[str] = typer.Option(None, "--clean", help="Clean pages up first: basic (straighten and contrast)")):
+    """Read every image and PDF that arrives in a folder, until you press Ctrl+C. Files already read are skipped."""
+    from .batch import OUT_SUFFIX, Watch, target_for
+    from .errors import HibrError
+    from .inputs import load_pages
+
+    if fmt not in OUT_SUFFIX:
+        _fail(f"--format must be one of {', '.join(OUT_SUFFIX)}")
+    out = out or folder / "hibr-out"
+    try:
+        ocr = _ocr(model, langs=lang, layout=layout, clean=clean)
+    except HibrError as e:
+        _fail(str(e))
+    pipeline = _take_clean(ocr)
+
+    def read(f: Path):
+        images = _cleaned(load_pages(f), pipeline)
+        return ocr.read_images(images), images
+
+    def on(f: Path, error: Optional[str]):
+        if error:
+            err.print(f"[red]✗[/] {f.relative_to(folder)}: {error}", highlight=False)
+        else:
+            err.print(f"[green]✓[/] {f.relative_to(folder)}  [dim]→ {target_for(f, folder, out, fmt)}[/]", highlight=False)
+
+    err.print(f"Watching {folder} with {ocr.name}. Results go to {out}. Press Ctrl+C to stop.")
+    try:
+        Watch(folder, out, read, fmt, recursive, on).run()
+    except KeyboardInterrupt:
+        err.print("Stopped.")
+
+
+@app.command("usage")
+def usage_cmd(month: Optional[str] = typer.Argument(None, help="e.g. 2026-12 (default: this month)"),
+              clear: bool = typer.Option(False, "--clear", help="Delete every count, of all months")):
+    """Pages read per engine, cache hits, and what the cloud reads cost (an estimate)."""
+    from rich.table import Table
+
+    from . import usage
+    from .errors import HibrError
+
+    if clear:
+        console.print(f"[green]✓[/] removed the counts of {usage.clear()} month(s)")
+        return
+    try:
+        u = usage.summary(month)
+    except HibrError as e:
+        _fail(str(e))
+    if not u["engines"]:
+        console.print(f"Nothing read in {u['month']} yet.")
+    else:
+        t = Table(title=f"Usage in {u['month']}")
+        for col in ("Engine", "Pages", "From cache", "Fields", "Seconds a page", "Tokens in / out", "Cost"):
+            t.add_column(col, justify="left" if col == "Engine" else "right")
+        for r in u["engines"]:
+            money = "" if not r["cloud"] else "unknown" if r["cost"] is None else f"${r['cost']:.4f}" + ("+" if r["unpriced"] else "")
+            t.add_row(r["engine"] + (f":{r['model']}" if r["model"] else ""), str(r["pages"]), str(r["cached"]), str(r["fields"]),
+                      "" if r["seconds"] is None else f"{r['seconds']:.1f}",
+                      f"{r['input_tokens']:,} / {r['output_tokens']:,}" if r["cloud"] else "", money)
+        console.print(t)
+    limit = "no limit set (hibr cloud limit 5)" if u["limit"] is None else f"limit ${u['limit']:.2f} a month"
+    console.print(f"Cloud: about ${u['spent']:.4f}, {limit}")
+    if u["unpriced"]:
+        console.print(f"[yellow]{u['unpriced']} cloud request(s) are not in this sum: their price is unknown (hibr cloud price -h)[/]")
 
 
 @app.command()
@@ -558,6 +611,49 @@ app.add_typer(key_app, name="key")
 cloud_app = typer.Typer(help="Which model each cloud provider uses (gemini, mistral, claude, openai, openrouter, "
                                "groq).", no_args_is_help=True, context_settings=HELP)
 app.add_typer(cloud_app, name="cloud")
+
+
+@cloud_app.command("limit")
+def cloud_limit_cmd(usd: Optional[str] = typer.Argument(None, help="USD a month, e.g. 5; 'off' removes the limit")):
+    """Show or set a monthly limit for cloud reads. Hibr stops before the next page once its estimate reaches it."""
+    from . import usage
+    from .errors import HibrError
+
+    if usd is not None:
+        try:
+            usage.set_limit(None if usd.lower() == "off" else float(usd.lstrip("$")))
+        except ValueError:
+            _fail("Give an amount in USD, e.g. 5, or 'off'")
+        except HibrError as e:
+            _fail(str(e))
+    top = usage.limit()
+    console.print("No cloud limit." if top is None else f"Cloud limit: ${top:.2f} a month, about ${usage.spent():.4f} spent this month")
+
+
+@cloud_app.command("price")
+def cloud_price_cmd(name: str = typer.Argument(..., help="provider:model, e.g. mistral:mistral-ocr-latest"),
+                    input: Optional[float] = typer.Option(None, "--input", help="USD per million input tokens"),
+                    output: Optional[float] = typer.Option(None, "--output", help="USD per million output tokens"),
+                    page: Optional[float] = typer.Option(None, "--page", help="USD per page"),
+                    reset: bool = typer.Option(False, "--reset", help="Back to the price Hibr knows")):
+    """Show the price Hibr counts with, or give your own (your plan's, or a model Hibr has no price for)."""
+    from . import usage
+    from .errors import HibrError
+
+    try:
+        if reset or any(v is not None for v in (input, output, page)):
+            usage.set_price(name, input, output, page)
+    except HibrError as e:
+        _fail(str(e))
+    p = usage.price(*name.split(":", 1)) if ":" in name else None
+    if name.startswith("openrouter:"):
+        console.print("OpenRouter reports the exact cost with every reply.")
+    elif p is None:
+        console.print(f"Hibr has no price for {name}: give one with --input and --output, or --page")
+    else:
+        parts = [f"${p[k]:g} {what}" for k, what in (("input", "per million input tokens"), ("output", "per million output tokens"),
+                                                     ("page", "a page")) if k in p]
+        console.print(f"{name}: {', '.join(parts)}")
 
 
 @cloud_app.command("models")

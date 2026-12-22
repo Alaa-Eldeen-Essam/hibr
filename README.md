@@ -138,7 +138,10 @@ tables, and right-to-left lines stay right to left.
 - **Save** as text, Markdown, JSON with boxes, hOCR, ALTO, PAGE XML, or a **searchable PDF**; your edits are kept in
   every format.
 - **Compare** several engines on the same page, side by side.
-- **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file.
+- **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file. Or **watch a folder**:
+  scans that arrive in it are read on their own while Hibr is open.
+- **Usage:** pages per engine, cache hits, tokens and what cloud reads cost (an estimate), with a monthly limit that
+  stops cloud reads. Counted on your computer only, without file names or text.
 - **Models:** each card shows the languages a model reads, whether it returns boxes or plain text, what hardware it
   wants and its licence. Models with one pack per language (Paddle, EasyOCR, Tesseract) have a searchable language
   list. See the download plan, pull and delete models. **Read** warns when the chosen engine can't read a chosen
@@ -207,6 +210,7 @@ hibr run photo.jpg --clean basic      # straighten a crooked scan and lift a fai
 hibr run book.pdf -f alto -o book.xml # also -f hocr (OCRmyPDF) and -f page (PAGE XML, one file per page)
 hibr fields invoice.pdf "invoice number" date total   # named fields as JSON; --full adds page, box and a check
 hibr batch ./scans -r -f md           # every image and PDF in a folder; skips files already done
+hibr watch ./inbox -l fr,en            # read every image and PDF that arrives in a folder, until Ctrl+C
 hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the provider's own response
 hibr compare scan.png -m surya,glm-ocr,paddle -l ja   # also: -l ar,en, -l hi, -l ru ...
 hibr engines                          # every engine, installed or not, with its licence
@@ -218,6 +222,8 @@ hibr serve                            # the REST API below
 hibr mcp                              # the MCP server for AI assistants and agents (see below)
 hibr rm glm-ocr
 hibr cache                            # pages read again come back at once; hibr cache clear empties it
+hibr usage                            # pages per engine, cache hits and what cloud reads cost this month
+hibr cloud limit 5                    # stop cloud reads at about $5 a month ('off' removes it)
 hibr cloud models openrouter          # a cloud provider's models (from its own list); * marks the one in use
 hibr cloud use openrouter x-ai/grok-4.7   # use it from now on (also in the app); 'default' goes back
 hibr prompt deepseek-ocr               # the prompt a model reads with; hibr prompt <engine> "…" saves your own,
@@ -253,6 +259,17 @@ settings:
 Pages stay on your computer: cloud engines are hidden from the agent unless you start it with `hibr mcp --allow-cloud`.
 `--root <folder>` (repeatable) limits which files it may read. Engines stay loaded between calls.
 
+## Cloud costs
+
+Every cloud read is counted with the tokens the provider reports and its published price (Gemini, OpenAI, Claude, Groq,
+Google Cloud Vision; checked 22 December 2026). OpenRouter reports the exact cost. For a model Hibr has no price for,
+such as Mistral's, give yours: `hibr cloud price mistral:mistral-ocr-latest --page <usd>`.
+
+With a limit set (`hibr cloud limit 5`, or the app's Usage page), Hibr checks the month's total before each page and stops
+cloud reads once it is reached, so a page may go slightly over. A model without a known price is refused until you give
+one. These are estimates: free tiers and discounts can make your real bill lower, and reads made outside Hibr are not
+counted, so set a budget at the provider too if it matters.
+
 ## REST API
 
 ```bash
@@ -267,6 +284,8 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 | `POST /api/fields` | Named fields as JSON: `fields=["date","total"]` → each value with its page, box and whether it was found on the page |
 | `POST /api/pdf` · `POST /api/export` | A searchable PDF, or hOCR, ALTO or PAGE XML, from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
+| `GET /api/usage` · `PUT /api/usage/limit` · `PUT /api/usage/price` | Pages, tokens and estimated cloud cost per engine and month; the monthly limit in USD; your own price for a model |
+| `POST /api/watch` · `GET` · `DELETE` | Watch a folder: `{"folder": "...", "engine": "auto", "langs": "en", "format": "md"}`; the last files read; stop. Only from the computer Hibr runs on |
 | `GET /api/cache` · `DELETE /api/cache` | The result cache: pages and size; empty it. `POST /api/ocr` takes `cache=false` to read again |
 | `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
 | `POST /api/server/pull` · `GET /api/server/suggestions` | Download a vision model into your Ollama (streams progress, one JSON object per line); OCR models to suggest |
@@ -488,10 +507,7 @@ explains how to set up, run the tests and add an engine.
 | **Clean up the image before reading** | A first step is in (`--clean basic`: straighten tilted scans up to 15 degrees, lift faint pages). Next: measure it on new tilted, faint and photographed test pages for every engine, and try more methods, keeping what scores best. |
 | **Comparison pages** | One page per language and document type on the website, with every engine's results with and without clean-up, the Hibr version, the date and one command to reproduce it. |
 | **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
-| **Cloud cost tracking and a spending limit** | Pages, tokens and an estimated cost per provider, and an optional monthly limit, so there are no surprise bills. |
-| **Watch folder** | Drop files into a folder and Hibr reads them as they arrive. |
 | **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
-| **Usage panel in the app** | Pages read per engine, cloud spending and cache hits at a glance. |
 | **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |
 | **Corrections as training data** | Lines you fix in the app saved as image and text pairs, ready to fine-tune an engine on your own documents. |
 | **Verified engines** | Each engine marked as tested by Hibr, checked against its docs, or community, with its benchmark score. |
