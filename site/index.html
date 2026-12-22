@@ -22,11 +22,11 @@
  "url":"https://alaa-eldeen-essam.github.io/hibr/","downloadUrl":"https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest",
  "codeRepository":"https://github.com/Alaa-Eldeen-Essam/hibr","author":{"@type":"Person","name":"Alaa Eldeen Essam","url":"https://github.com/Alaa-Eldeen-Essam"}}
 </script>
-<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171e" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f4ef">
+<script>try { if (localStorage.getItem("hibr.site.theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch {}</script>
 <style>
-  :root { color-scheme: light dark; --bg:#f6f4ef; --panel:#fff; --soft:#fbfaf7; --line:#e2ddd2; --text:#1f2530; --muted:#5d6472; --accent:#0b6e7a; --on-accent:#fff; --shadow:0 2px 4px #1f25300d, 0 14px 32px #1f253014; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#14171e; --panel:#1d212b; --soft:#191c25; --line:#2e3441; --text:#e8e6e1; --muted:#a3a9b6; --accent:#6cc5d1; --on-accent:#10232a; --shadow:0 14px 32px #0005; } }
+  :root { color-scheme: light; --bg:#f6f4ef; --panel:#fff; --soft:#fbfaf7; --line:#e2ddd2; --text:#1f2530; --muted:#5d6472; --accent:#0b6e7a; --on-accent:#fff; --shadow:0 2px 4px #1f25300d, 0 14px 32px #1f253014; }
+  :root[data-theme=dark] { color-scheme: dark; --bg:#14171e; --panel:#1d212b; --soft:#191c25; --line:#2e3441; --text:#e8e6e1; --muted:#a3a9b6; --accent:#6cc5d1; --on-accent:#10232a; --shadow:0 14px 32px #0005; }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   html, body { overflow-x: hidden; }
@@ -36,6 +36,7 @@
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
   nav { display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 15.5px; }
   nav a { color: var(--muted); text-decoration: none; } nav a:hover { color: var(--accent); }
+  nav button { font: inherit; font-size: 14.5px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; cursor: pointer; } nav button:hover { border-color: var(--accent); }
   nav .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 650; font-size: 18px; margin-right: auto; }
   nav .brand img { width: 32px; height: 32px; }
   header { padding: 64px 0 16px; text-align: center; }
@@ -72,7 +73,7 @@
 <div class="wrap" id="top">
 <nav>
   <a class="brand" href="#top"><img src="icon.png" alt="">Hibr OCR</a>
-  <a href="#screens">Screens</a><a href="#features">Features</a><a href="#engines">Engines</a><a href="#start">Get started</a><a href="https://github.com/Alaa-Eldeen-Essam/hibr">GitHub</a>
+  <a href="#screens">Screens</a><a href="#features">Features</a><a href="#engines">Engines</a><a href="#start">Get started</a><a href="https://github.com/Alaa-Eldeen-Essam/hibr">GitHub</a><button id="theme" type="button">Dark theme</button>
 </nav>
 <header>
   <h1>Hibr OCR: like Ollama, but for OCR</h1>
@@ -183,5 +184,14 @@ hibr compare scan.png -m surya,glm-ocr,paddle -l ja</code></pre>
   Apache-2.0
 </footer>
 </div>
+<script>
+  const root = document.documentElement, button = document.getElementById("theme");
+  const label = () => { button.textContent = root.dataset.theme === "dark" ? "Light theme" : "Dark theme"; };
+  button.onclick = () => {
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; label();
+    try { localStorage.setItem("hibr.site.theme", root.dataset.theme); } catch {}
+  };
+  label();
+</script>
 </body>
 </html>
