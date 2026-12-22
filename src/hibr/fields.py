@@ -9,7 +9,8 @@ that gives its box, and `found` says whether the text is really printed there. A
 Models can still pick the wrong text (another date, say), so check values that matter.
 
 Other installed packages can add named field lists through the "hibr.fields" entry point group: each entry is a list of
-field names, or an object with `fields` and `check(values) -> {field: problem}`.
+field names, or an object with `fields` and, optionally, `check(values) -> {field: problem}` and
+`finish(fields, read)`, which gets the Fields and the OCR read of the pages and may complete or normalise them.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ class FieldValue:
     box: BBox | None = None  # where the value is printed, in page pixels
     found: bool | None = None  # True: an OCR read of the page has this text too. None: not looked up
     problem: str | None = None  # what an add-on field list found wrong with the value
+    normal: str | None = None  # the value in a machine form (2025-03-21, 1250.00), when a field list gives one
 
 
 @dataclass
@@ -75,6 +77,11 @@ def named_list(name: str) -> tuple[list[str], object]:
                                                               else "No installed package adds one"))
     entry = found[name]
     return (list(entry), None) if isinstance(entry, (list, tuple)) else (list(entry.fields), getattr(entry, "check", None))
+
+
+def finisher(name: str):
+    """The `finish` function of a named list, or None."""
+    return getattr(lists().get(name), "finish", None)
 
 
 def lists() -> dict[str, object]:
@@ -226,14 +233,12 @@ def locate(value: str, name: str, page: Page) -> tuple[bool, BBox | None]:
 
 
 def extract(source, names, langs="en", engine: str = "auto", pages=None, *, clean: str | None = None,
-            find: bool = True, read: Result | None = None, use_cache: bool = True, check=None) -> Fields:
+            find: bool = True, read: Result | None = None, use_cache: bool = True, check=None, finish=None) -> Fields:
     """Fill in the named fields from an image or PDF. Pages are asked in order until every field has a value.
 
     find: look every value up in an OCR read of its page (`read`, or a new one with the best installed engine)."""
     from . import __version__, cache, languages
-    from .errors import NoEngine
     from .inputs import load_pages
-    from .ocr import OCR
 
     names = clean_names(names)
     pages = list(pages) if pages is not None else None
@@ -253,35 +258,47 @@ def extract(source, names, langs="en", engine: str = "auto", pages=None, *, clea
         missing = [n for n in names if out.fields[n].value is None]
         if not missing:
             break
+        index = pages[i] if pages is not None else i
+        if finish and find:  # it looks for what the model missed, so it needs every page's text
+            read, reader, find = _read_page(read, reader, image, index, langs)
         k = cache.key(image, {"fields": missing, "engine": full, "hibr": __version__, "server": _server(model)}) if keep else None
         got = cache.get_json(k) if k else None
         if got is None:
             got = _ask(model, image, missing)
             if k:
                 cache.put_json(k, got)
-        index = pages[i] if pages is not None else i
         for n in missing:
             if got.get(n) is None:
                 continue
             fv = out.fields[n] = FieldValue(value=got[n], page=index)
             if not find:
                 continue
-            page = next((p for p in read.pages if p.index == index), None) if read else None
-            if page is None:
-                try:
-                    reader = reader or OCR("auto", langs=langs)
-                    page = reader.read_images([image]).pages[0]
-                    read = Result(reader.name, reader.langs, [*(read.pages if read else []),
-                                                              Page(index, page.width, page.height, page.lines)])
-                except NoEngine:  # nothing installed to check with: the values still stand, unchecked
-                    find = False
-                    continue
-            fv.found, fv.box = locate(fv.value, n, page)
+            read, reader, find = _read_page(read, reader, image, index, langs)
+            if find:
+                fv.found, fv.box = locate(fv.value, n, next(p for p in read.pages if p.index == index))
+    if finish:
+        finish(out, read)
     if check:
         for n, problem in (check(out.values) or {}).items():
             if n in out.fields:
                 out.fields[n].problem = problem
     return out
+
+
+def _read_page(read: Result | None, reader, image, index: int, langs):
+    """The OCR read with this page in it: (read, reader, True), or find=False when no engine is installed to check with."""
+    from .errors import NoEngine
+    from .ocr import OCR
+
+    if read and any(p.index == index for p in read.pages):
+        return read, reader, True
+    try:
+        reader = reader or OCR("auto", langs=langs)
+        page = reader.read_images([image]).pages[0]
+    except NoEngine:  # the values still stand, unchecked
+        return read, reader, False
+    pages = [*(read.pages if read else []), Page(index, page.width, page.height, page.lines)]
+    return Result(reader.name, reader.langs, pages), reader, True
 
 
 def _server(engine) -> str | None:

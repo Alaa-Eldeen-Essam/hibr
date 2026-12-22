@@ -15,8 +15,6 @@
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Apache-2.0"></a>
 </p>
 
-> Status: early preview. Expect breaking changes; see the [CHANGELOG](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md) for what each version added.
-
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/hero.png" alt="Hibr OCR reading a Japanese invoice, a Hindi rent receipt and an English invoice, with a box around every line it found" width="900"></p>
 
 <p align="center"><a href="https://youtu.be/Gw3_e3u_kMw"><b>▶ Watch the 6-minute walkthrough</b></a>: install, pick engines, read, fix, save and compare.</p>
@@ -109,7 +107,8 @@ tables, and right-to-left lines stay right to left.
 
 - **Read:** hover a line to see its box. The footer says which engine `auto` chose and why, and how many lines have
   low confidence; click that count to jump to each one.
-- **Updates:** when a new version is out, the sidebar says so and links to its release page.
+- **Updates:** when a new version is out, the sidebar says so and links to its release page. What each version added is in the
+  [CHANGELOG](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md).
 - **Cloud models:** under each cloud key in Settings, pick the model that provider uses: suggestions come from the
   provider's own model list (only the models that read images, where the list says so), or type any name. The
   choice also applies in the CLI (`hibr cloud use <provider> <model>`) and the API.
@@ -140,21 +139,28 @@ tables, and right-to-left lines stay right to left.
 - **Compare** several engines on the same page, side by side.
 - **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file. Or **watch a folder**:
   scans that arrive in it are read on their own while Hibr is open.
-- **Usage:** pages per engine, cache hits, tokens and what cloud reads cost (an estimate), with a monthly limit that
-  stops cloud reads. Counted on your computer only, without file names or text.
+- **Usage:** pages for each hour, day or month, how fast each engine is on your computer, what the cache saved you, and what
+  cloud reads cost (an estimate). Pick today, the last 7 or 30 days, a month, all time, or your own dates and times. A monthly
+  limit stops cloud reads. Counted on your computer only, without file names or text.
 - **Models:** each card shows the languages a model reads, whether it returns boxes or plain text, what hardware it
   wants and its licence. Models with one pack per language (Paddle, EasyOCR, Tesseract) have a searchable language
   list. See the download plan, pull and delete models. **Read** warns when the chosen engine can't read a chosen
-  language. **Settings:** links to the user guide and the local API docs, the result cache, models folder, engine path, cloud keys,
-  and your own model server (Ollama, LM Studio, vLLM): enter its address, test it, and its models appear in every
-  engine menu as `server:<model>`. With Ollama, Settings marks which models can read images and downloads a vision
-  model for you (with progress and a Stop button); the menus pick up new models when you come back to the window. Cloud engines ask before the first page leaves your computer.
+  language.
+- **Settings**, in four sections: *General* (light, dark or your computer's theme, models folder, result cache, engine
+  path), *Cloud engines* (keys and models), *Your model server*, and *About and updates* (with links to this guide and the
+  local API docs). Cloud engines ask before the first page leaves your computer.
+- **Your model server** (Ollama, LM Studio, vLLM): enter its address, test it, and its models appear in every engine menu
+  as `server:<model>`. With Ollama, Settings marks which models can read images and downloads a vision model for you
+  (with progress and a Stop button); the menus pick up new models when you come back to the window.
+- **Add-ons:** a page that an installed [add-on](#add-ons) brings appears in the sidebar.
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/fields.png" alt="The Fields tab: invoice number, date, customer, tax and total picked out of an invoice, with the total highlighted on the page" width="820"></p>
 
-| Compare engines on the same page | Pull and manage models | Light theme |
-|---|---|---|
-| ![Compare](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/compare.png) | ![Models](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/models.png) | ![Light theme](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read-light.png) |
+| Compare engines on the same page | Pull and manage models |
+|---|---|
+| ![Compare](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/compare.png) | ![Models](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/models.png) |
+| **See what you read, how fast, and what it cost** (sample numbers) | **Light or dark, like your computer** |
+| ![Usage](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/usage.png) | ![Read, light theme](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read-light.png) |
 
 The app is a small native window (Tauri; the Windows installer is about 37 MB, including its own Python). It starts the Hibr engine
 (`hibr serve`) in the background and stops it when you close the window.
@@ -224,7 +230,8 @@ hibr serve                            # the REST API below
 hibr mcp                              # the MCP server for AI assistants and agents (see below)
 hibr rm glm-ocr
 hibr cache                            # pages read again come back at once; hibr cache clear empties it
-hibr usage                            # pages per engine, cache hits and what cloud reads cost this month
+hibr usage                            # this month: pages and speed per engine, cache hits, cloud cost, what stands out
+hibr usage --from 2026-12-22T09:00 --to 2026-12-22T17:30   # or any range, by date or down to the minute
 hibr cloud limit 5                    # stop cloud reads at about $5 a month ('off' removes it)
 hibr cloud models openrouter          # a cloud provider's models (from its own list); * marks the one in use
 hibr cloud use openrouter x-ai/grok-4.7   # use it from now on (also in the app); 'default' goes back
@@ -283,11 +290,12 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 | Endpoint | What it does |
 |---|---|
 | `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response; `clean=basic` straightens and lifts faint pages first; `cache=false` reads again; `format=hocr`, `alto` or `page` (one page) for the standard OCR formats |
-| `POST /api/fields` | Named fields as JSON: `fields=["date","total"]` → each value with its page, box and whether it was found on the page |
+| `POST /api/fields` | Named fields as JSON: `fields=["date","total"]` → each value with its page, box and whether it was found on the page. `list=<name>` uses a field list from an [add-on](#add-ons) |
 | `POST /api/pdf` · `POST /api/export` | A searchable PDF, or hOCR, ALTO or PAGE XML, from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
-| `GET /api/usage` · `PUT /api/usage/limit` · `PUT /api/usage/price` | Pages, tokens and estimated cloud cost per engine and month; the monthly limit in USD; your own price for a model |
+| `GET /api/usage` · `PUT /api/usage/limit` · `PUT /api/usage/price` | Pages, tokens and estimated cloud cost per engine for a month (`?month=2026-12`) or any range (`?start=2026-12-22T09:00&end=2026-12-22T17:30`); the monthly limit in USD; your own price for a model |
 | `POST /api/watch` · `GET` · `DELETE` | Watch a folder: `{"folder": "...", "engine": "auto", "langs": "en", "format": "md"}`; the last files read; stop. Only from the computer Hibr runs on |
+| `GET /api/addons` | Installed add-ons, with their pages, clean-ups and field lists |
 | `GET /api/cache` · `DELETE /api/cache` | The result cache: pages and size; empty it. `POST /api/ocr` takes `cache=false` to read again |
 | `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
 | `POST /api/server/pull` · `GET /api/server/suggestions` | Download a vision model into your Ollama (streams progress, one JSON object per line); OCR models to suggest |
@@ -418,6 +426,25 @@ or other) and the hardware, following the
 [benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md). It never picks a cloud engine.
 When nothing installed reads your languages it raises `hibr.NoEngine`; `hibr.recommend.recommend(["ja"])` says
 what to download.
+
+## Add-ons
+
+Any Python package installed next to Hibr can extend it; Hibr finds it by its entry points:
+
+| Entry point group | What it adds |
+|---|---|
+| `hibr.fields` | A named list of fields, used with `hibr fields <file> --list <name>` or in the app's Fields tab. It can also check the values and give them in a machine form |
+| `hibr.clean` | One more way to clean up a page: a function from image to image, used with `--clean <name>` |
+| `hibr.addons` | A page in the app's sidebar, routes in the local API, and commands |
+
+```toml
+# pyproject.toml of your package; bill_fields is ["Bill number", "Due date", "Amount due"]
+[project.entry-points."hibr.fields"]
+bill = "my_package:bill_fields"
+```
+
+An add-on that fails to load is skipped with a message. The details are at the top of
+[addons.py](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/src/hibr/addons.py).
 
 ## Engines
 

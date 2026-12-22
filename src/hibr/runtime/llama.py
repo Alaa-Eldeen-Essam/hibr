@@ -7,18 +7,21 @@ from __future__ import annotations
 
 import atexit
 import base64
+import contextlib
+import http.client
 import io
 import json
 import socket
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from PIL import Image
 
 from .. import config
-from ..errors import EngineNotInstalled, ModelNotInstalled
+from ..errors import EngineNotInstalled, HibrError, ModelNotInstalled
 from ..registry.catalog import GGUFPackage
 
 
@@ -36,16 +39,39 @@ class LlamaServer:
         if not binary:
             raise EngineNotInstalled("llama.cpp", "llama-server not found; run `hibr pull llama.cpp`")
         model_path, mmproj_path = model_paths(model)
+        self.model = model
+        self.command = [binary, "-m", model_path, "--mmproj", mmproj_path, "-ngl", str(gpu_layers), "-c", str(ctx),
+                        "--alias", model.spec.alias, *model.spec.extra_args]
+        self._start()
+
+    def _start(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}"
-        self.model = model
-        self.proc = subprocess.Popen(
-            [binary, "-m", model_path, "--mmproj", mmproj_path, "-ngl", str(gpu_layers), "-c", str(ctx),
-             "--port", str(self.port), "--alias", model.spec.alias, *model.spec.extra_args],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = subprocess.Popen([*self.command, "--port", str(self.port)], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
         self._wait_ready()
+
+    def _post(self, body: dict) -> dict:
+        """Ask the model. If llama-server died (another program can take the GPU's memory), start it again once."""
+        for last in (False, True):
+            req = urllib.request.Request(f"{self.url}/v1/chat/completions", json.dumps(body).encode(),
+                                         {"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=900) as r:
+                    return json.load(r)
+            except urllib.error.HTTPError:
+                raise  # it is running and says no
+            except (OSError, http.client.HTTPException) as e:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(3)  # the connection breaks a moment before the process is gone
+                if self.proc.poll() is None:
+                    raise
+                if last:
+                    raise HibrError(f"{self.model.name} stopped twice while reading. The graphics card may be out of memory: "
+                                    "close other programs that use it, and try again") from e
+                self._start()
 
     def _wait_ready(self, timeout: float = 300):
         end = time.time() + timeout
@@ -74,10 +100,7 @@ class LlamaServer:
                 "messages": [{"role": "user", "content": content}]}
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}
-        req = urllib.request.Request(f"{self.url}/v1/chat/completions", json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=900) as r:
-            return json.load(r)["choices"][0]["message"]["content"]
+        return self._post(body)["choices"][0]["message"]["content"]
 
     def stop(self):
         if self.proc.poll() is None:

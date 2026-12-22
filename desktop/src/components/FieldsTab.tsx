@@ -20,7 +20,10 @@ export function FieldsTab({ ctx, file, result, langs, clean, onShow }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [got, setGot] = useState<FieldsResult | null>(null);
+  const [list, setList] = useState(() => localStorage.getItem("hibr.fields-list") ?? "");
+  const template = ctx.addons.fields.find((l) => l.name === list);
   const names = splitNames(text);
+  const ready = !!template || names.length > 0;
   useEffect(() => { setGot(null); setError(null); return () => onShow(null); }, [file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const options = [
@@ -30,10 +33,11 @@ export function FieldsTab({ ctx, file, result, langs, clean, onShow }: {
   const clouds = ctx.engines.filter((e) => CLOUD.includes(e.name) && e.installed).map((e) => e.name);
 
   async function find() {
-    if (!names.length || busy || !cloudConsent(engine, ctx.engines)) return;
+    if (!ready || busy || !cloudConsent(engine, ctx.engines)) return;
     localStorage.setItem(SAVED, text);
+    localStorage.setItem("hibr.fields-list", template ? list : "");
     setBusy(true); setError(null); onShow(null);
-    try { setGot(await api.fields(file, file.name, { fields: names, engine, langs: langs.join(","), clean, result })); }
+    try { setGot(await api.fields(file, file.name, { fields: template ? [] : names, list: template?.name, engine, langs: langs.join(","), clean, result })); }
     catch (e) { setError(e as ApiError); }
     finally { setBusy(false); }
   }
@@ -42,18 +46,24 @@ export function FieldsTab({ ctx, file, result, langs, clean, onShow }: {
   return (
     <div className="fields">
       <form onSubmit={(e) => { e.preventDefault(); find(); }}>
-        <textarea className="input" dir="auto" rows={2} value={text} placeholder={EXAMPLE} aria-label="Fields to find"
+        {ctx.addons.fields.length > 0 && (
+          <select className="select" value={template ? list : ""} aria-label="Template" onChange={(e) => { setList(e.target.value); setGot(null); }}>
+            <option value="">Fields I name myself</option>
+            {ctx.addons.fields.map((l) => <option key={l.name} value={l.name}>{l.label}</option>)}
+          </select>
+        )}
+        {!template && <textarea className="input" dir="auto" rows={2} value={text} placeholder={EXAMPLE} aria-label="Fields to find"
                   onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); find(); } }} />
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); find(); } }} />}
         <div className="fields-bar">
           <select className="select" value={engine} title="The model that picks out the fields" onChange={(e) => setEngine(e.target.value)}>
             <option value="auto">GLM-OCR · on this computer</option>
             {options.map((o) => <option key={o} value={o}>{o}</option>)}
             {clouds.map((c) => <option key={c} value={c}>{c} · cloud, uploads the page</option>)}
           </select>
-          <button className="btn primary" disabled={!names.length || busy}>{busy && <span className="spin" />} Find fields</button>
+          <button className="btn primary" disabled={!ready || busy}>{busy && <span className="spin" />} Find fields</button>
         </div>
-        <span className="hint">Separate names with commas. The words printed on the document work best.</span>
+        <span className="hint">{template ? template.hint ?? `Finds: ${template.fields.join(", ")}` : "Separate names with commas. The words printed on the document work best."}</span>
       </form>
       {error && (
         <div className="banner err"><div className="grow">{error.missingModel ? "Finding fields needs the GLM-OCR model." : error.message}</div>
@@ -68,10 +78,10 @@ export function FieldsTab({ ctx, file, result, langs, clean, onShow }: {
                 return (
                   <tr key={name} className={at ? "at" : ""} onMouseEnter={() => onShow(at)} onMouseLeave={() => onShow(null)}
                       onClick={() => at && onShow(at, true)}>
-                    <th dir="auto">{name}</th>
-                    <td dir="auto">{f.value ?? <span className="none">not in the document</span>}</td>
+                    <th dir="auto">{template ? name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()).replace(/^Iban$/, "IBAN") : name}</th>
+                    <td dir="auto">{f.value ?? <span className="none">not in the document</span>}{f.normal && f.normal !== f.value && <div className="hint">{f.normal}</div>}{f.problem && <div className="why">{f.problem}</div>}</td>
                     <td className="state">
-                      {f.problem ? <span className="badge warn" title={f.problem}>{f.problem}</span>
+                      {f.problem ? <span className="badge warn" title={f.problem}>check this</span>
                         : f.found === false ? <span className="badge warn" title="The text on the page, as OCR read it, does not contain this value">check this</span>
                         : f.found ? <span className="badge good" title="The same text is printed on the page. Check it is the one you meant">on the page</span> : null}
                       {f.page != null && got.pageCount > 1 && <span className="badge">page {f.page + 1}</span>}

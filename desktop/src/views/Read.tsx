@@ -73,9 +73,9 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [langs, setLangs] = useState<string[]>(savedLangs);
   const [refine, setRefine] = useState(false);
   const [layout, setLayout] = useState(false);
-  const [clean, setClean] = useState(doc.preview?.clean ?? false);
+  const [clean, setClean] = useState(doc.preview?.clean ?? "");
   /** The clean-up the page on screen went through: re-reads and exports must use the same page the boxes are on. */
-  const shownClean = doc.preview?.clean ? "basic" : undefined;
+  const shownClean = doc.preview?.clean || undefined;
   const hasLayout = ctx.models.some((m) => m.name === "paddle-layout");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -125,8 +125,8 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setBusy(true);
     setError(null);
     try {
-      if (!!preview?.clean !== clean) preview = await api.preview(file, file.name, clean);
-      const result = await api.ocr(file, file.name, { clean: clean ? "basic" : undefined, engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout,
+      if ((preview?.clean ?? "") !== clean) preview = await api.preview(file, file.name, clean);
+      const result = await api.ocr(file, file.name, { clean: clean || undefined, engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout,
                                                       cache: fresh ? false : undefined });
       setDoc({ file, preview, result });
       shownWith.current = settingsNow;
@@ -321,9 +321,17 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                style={{ opacity: hasLayout ? 1 : 0.5 }}>
           <input type="checkbox" disabled={!hasLayout} checked={layout && hasLayout} onChange={(e) => setLayout(e.target.checked)} /> Layout
         </label>
-        <label className="toggle" title="Straighten a crooked scan and darken a faint one before reading">
-          <input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} /> Clean up
-        </label>
+        {ctx.addons.clean.length > 1 ? (
+          <select className="select" value={clean} aria-label="Clean up" title={ctx.addons.clean.find((c) => c.name === clean)?.hint ?? "Clean the page up before reading"}
+                  onChange={(e) => setClean(e.target.value)}>
+            <option value="">No clean-up</option>
+            {ctx.addons.clean.map((c) => <option key={c.name} value={c.name}>Clean up: {c.label}</option>)}
+          </select>
+        ) : (
+          <label className="toggle" title="Straighten a crooked scan and darken a faint one before reading">
+            <input type="checkbox" checked={!!clean} onChange={(e) => setClean(e.target.checked ? "basic" : "")} /> Clean up
+          </label>
+        )}
         <div className="spacer" />
         {cloud && <span className="badge accent" title="This engine uploads the page to an online service">cloud · page leaves this computer</span>}
         <button className="btn primary" disabled={!doc.file || busy || !langs.length}

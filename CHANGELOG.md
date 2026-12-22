@@ -1,7 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (22 Dec 2026)
 
+- **A calmer look.** Warm paper-like light theme and a soft dark one, more readable greys, no glow. The theme follows your
+  computer unless you pick one in Settings.
+- **Usage shows more:** pages for each day, the speed of each engine on your computer, what the cache saved you, and short
+  insights (also in `hibr usage`). `GET /api/usage` adds `bars`, `insights`, `saved_seconds` and `saved_cost`. The seconds a
+  page are now the typical page, so loading the model no longer distorts them.
+- **Usage for any period:** today, the last 7 or 30 days, this or last month, all time, or your own start and end down to the
+  minute. The chart shows hours, days or months to fit. Also `hibr usage --from … --to …` and `GET /api/usage?start=…&end=…`.
+- **Add-ons.** Another installed package can add a page to the app, routes to the local API, commands, clean-ups and named
+  field lists ([addons.py](src/hibr/addons.py)). `GET /api/addons` lists them; a broken one is skipped. A field list can also
+  normalise and complete the values (`finish`), and the API gives the machine form as `normal`.
+- A vision model whose llama-server dies while reading, for example because another program took the graphics card's memory,
+  is started again once instead of failing.
+- **Settings in sections:** General, Cloud engines, Your model server, About and updates, using the full window.
 - New guide, [How Hibr reads a page](docs/pipeline.md): reading order, number clean-up, the searchable PDF and the cache, with
   examples that the tests run.
 - Website: named fields, AI agents, watch folder, page clean-up and the cloud spending limit.

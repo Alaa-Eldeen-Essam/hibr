@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, native, openLink, setPort, type UpdateInfo, type EngineInfo, type ModelInfo, type ModelServer } from "./api";
-import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun, IconUsage } from "./components/icons";
+import { api, native, openLink, setPort, type UpdateInfo, type EngineInfo, type ModelInfo, type ModelServer, type Addons } from "./api";
+import { IconBatch, IconCompare, IconModels, IconMoon, IconRead, IconSettings, IconSun, IconUsage, IconAddon } from "./components/icons";
 import { Batch } from "./views/Batch";
 import { Compare } from "./views/Compare";
 import { Models, PullDialog } from "./views/Models";
@@ -9,15 +9,17 @@ import { PackDialog } from "./components/PackDialog";
 import { Read, type DocState } from "./views/Read";
 import { Settings } from "./views/Settings";
 import { Usage } from "./views/Usage";
+import { AddonPage } from "./components/AddonPage";
 
 export interface Settings { bin: string; home: string; port: number }
-type View = "read" | "compare" | "batch" | "models" | "usage" | "settings";
+type View = "read" | "compare" | "batch" | "models" | "usage" | "settings" | `/${string}`;  // "/addons/...": a page an add-on brings
 
 export interface Ctx {
   engines: EngineInfo[];
   models: ModelInfo[];
   /** The user's own OpenAI-compatible server (engine "server"), if it answers. */
   modelServer: ModelServer | null;
+  addons: Addons;
   settings: Settings;
   server: "ok" | "wait" | "err";
   serverError: string | null;
@@ -34,6 +36,9 @@ export interface Ctx {
   /** Switch to another view (Read, Models, ...). */
   go: (view: View) => void;
   toast: (msg: string) => void;
+  /** "light", "dark" or "system" (follow the computer). */
+  theme: string;
+  setTheme: (t: string) => void;
   saveSettings: (s: Settings) => void;
 }
 
@@ -44,7 +49,9 @@ const AUTHOR = "https://github.com/Alaa-Eldeen-Essam";
 
 export default function App() {
   const [view, setView] = useState<View>(() => (location.hash.replace(/^#\/?/, "").split("?")[0] as View) || "read");
-  const [theme, setTheme] = useState(/[?&]theme=(light|dark)/.exec(location.hash)?.[1] ?? localStorage.getItem("hibr.theme") ?? "dark");
+  const [theme, setTheme] = useState(/[?&]theme=(light|dark)/.exec(location.hash)?.[1] ?? localStorage.getItem("hibr.theme") ?? "system");
+  const [osDark, setOsDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const shownTheme = theme === "system" ? (osDark ? "dark" : "light") : theme;
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [server, setServer] = useState<Ctx["server"]>("wait");
   const [serverError, setServerError] = useState<string | null>(null);
@@ -62,13 +69,21 @@ export default function App() {
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelServer, setModelServer] = useState<ModelServer | null>(null);
+  const [addons, setAddons] = useState<Addons>({ pages: [], clean: [], fields: [] });
   const [pulling, setPulling] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [readDoc, setReadDoc] = useState<DocState>({ file: null, preview: null, result: null });
   const [cmpDoc, setCmpDoc] = useState<DocState>({ file: null, preview: null, result: null });
 
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("hibr.theme", theme); }, [theme]);
+  useEffect(() => { document.documentElement.dataset.theme = shownTheme; }, [shownTheme]);
+  useEffect(() => { localStorage.setItem("hibr.theme", theme); }, [theme]);
   useEffect(() => {
+    const q = matchMedia("(prefers-color-scheme: dark)"), on = () => setOsDark(q.matches);
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  useEffect(() => {
+    if (view.startsWith("/")) return;  // an add-on's page: not kept in the address
     if (location.hash.replace(/^#\/?/, "").split("?")[0] !== view) location.hash = `/${view}`;
   }, [view]);
 
@@ -81,6 +96,7 @@ export default function App() {
   }, [server, modelsLoaded, models.length]);
   const toast = useCallback((msg: string) => { setToastMsg(msg); setTimeout(() => setToastMsg(null), 2600); }, []);
   const refresh = useCallback(() => {
+    api.addons().then(setAddons).catch(() => {});
     api.engines().then(setEngines).catch(() => {});
     api.models().then((m) => { setModels(m); setModelsLoaded(true); }).catch(() => {});
     api.modelServer().then(setModelServer).catch(() => setModelServer(null));
@@ -128,7 +144,8 @@ export default function App() {
   useEffect(() => { boot(settings); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx: Ctx = {
-    engines, models, modelServer, settings, server, serverError, bundled, version, home, refresh, toast,
+    engines, models, modelServer, addons, settings, server, serverError, bundled, version, home, refresh, toast,
+    theme, setTheme,
     pull: (name) => setPulling(name),
     setup: () => setWelcome(true),
     pack: (name) => { setAutoPack(true); setPacking(name); },  // the user asked for it: install at once
@@ -138,6 +155,7 @@ export default function App() {
 
   const nav: [View, string, () => React.ReactElement][] = [
     ["read", "Read", () => <IconRead />], ["compare", "Compare", () => <IconCompare />], ["batch", "Batch", () => <IconBatch />],
+    ...addons.pages.map((p) => [p.path, p.title, () => <IconAddon />] as [View, string, () => React.ReactElement]),
     ["models", "Models", () => <IconModels />], ["usage", "Usage", () => <IconUsage />], ["settings", "Settings", () => <IconSettings />],
   ];
 
@@ -156,12 +174,12 @@ export default function App() {
              onClick={(e) => { e.preventDefault(); openLink(update.url!).catch(() => {}); }}>
             <b>Update available</b><span>Hibr {update.latest} · see what's new</span></a>
         )}
-        <button className="nav" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-          {theme === "dark" ? <IconSun /> : <IconMoon />} {theme === "dark" ? "Light theme" : "Dark theme"}
+        <button className="nav" onClick={() => setTheme(shownTheme === "dark" ? "light" : "dark")}>
+          {shownTheme === "dark" ? <IconSun /> : <IconMoon />} {shownTheme === "dark" ? "Light theme" : "Dark theme"}
         </button>
         <div className="status" title={serverError ?? ""}>
           <span className={`dot ${server}`} />
-          {server === "ok" ? <>Engine ready · {models.length} models</> : server === "wait" ? "Starting engine …" : "Engine not running"}
+          {server === "ok" ? <>Engine ready · {modelsLoaded ? `${models.length} models` : "finding models …"}</> : server === "wait" ? "Starting engine …" : "Engine not running"}
         </div>
       </aside>
       <main className="main">
@@ -175,6 +193,7 @@ export default function App() {
         {view === "batch" && <Batch key={`b${setups}`} ctx={ctx} />}
         {view === "models" && <Models ctx={ctx} />}
         {view === "usage" && <Usage ctx={ctx} />}
+        {addons.pages.filter((p) => p.path === view).map((p) => <AddonPage key={p.path} title={p.title} path={p.path} theme={shownTheme} />)}
         {view === "settings" && <Settings ctx={ctx} />}
       </main>
       {pulling && <PullDialog name={pulling} onClose={() => setPulling(null)} onDone={refresh}

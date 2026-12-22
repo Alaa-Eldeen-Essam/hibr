@@ -118,6 +118,14 @@ def version():
     return {"version": __version__, "home": str(config.home())}
 
 
+@app.get("/api/addons")
+def get_addons():
+    """Installed add-ons: their pages in the app, the ways to clean up a page, and named field lists."""
+    from . import addons
+
+    return addons.describe()
+
+
 @app.get("/api/engines")
 def engines():
     return list_engines()
@@ -508,12 +516,13 @@ class Price(BaseModel):
 
 
 @app.get("/api/usage")
-def get_usage(month: Optional[str] = None):
-    """Pages, cache hits, tokens and estimated cloud cost per engine for a month (2026-12), and the monthly limit."""
+def get_usage(month: Optional[str] = None, start: Optional[str] = None, end: Optional[str] = None):
+    """Pages, cache hits, tokens and estimated cloud cost per engine for a month (2026-12) or from start to end
+    (2026-12-22 or 2026-12-22T14:30, local time, both included), and the monthly limit."""
     from . import usage
 
     try:
-        return usage.summary(month)
+        return usage.summary(month, start, end)
     except HibrError as e:
         raise _http_error(e)
 
@@ -799,7 +808,7 @@ def _field_names(text: str) -> list[str]:
 
 
 @app.post("/api/fields")
-async def fields(file: UploadFile = File(...), fields: str = Form(...), langs: str = Form("en"),
+async def fields(file: UploadFile = File(...), fields: str = Form(""), langs: str = Form("en"),
                  engine: str = Form("auto"), pages: Optional[str] = Form(None), clean: Optional[str] = Form(None),
                  result: Optional[str] = Form(None), cache: bool = Form(True), list: Optional[str] = Form(None)):
     """Named fields as JSON: {values: {name: value or null}, fields: {name: {value, page, box, found, problem}}}.
@@ -808,7 +817,7 @@ async def fields(file: UploadFile = File(...), fields: str = Form(...), langs: s
     list: a field list added by an installed package, on top of `fields`."""
     from starlette.concurrency import run_in_threadpool
 
-    from .fields import extract, named_list
+    from .fields import extract, finisher, named_list
 
     data = await _upload_bytes(file)
     read = _result_from_json(result) if result else None
@@ -818,7 +827,7 @@ async def fields(file: UploadFile = File(...), fields: str = Form(...), langs: s
             more, check = named_list(list)
             names += more
         r = await run_in_threadpool(extract, data, names, langs, engine, _pages(pages), clean=clean, read=read,
-                                    use_cache=cache, check=check)
+                                    use_cache=cache, check=check, finish=finisher(list) if list else None)
     except Exception as e:
         raise _http_error(e)
     return r.to_dict()
@@ -939,4 +948,7 @@ def exit_with(pid: int, every: float = 2.0) -> None:
 def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
     import uvicorn
 
+    from . import addons
+
+    addons.register(app)
     uvicorn.run(app, host=host, port=port, log_level="info")

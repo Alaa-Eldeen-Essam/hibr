@@ -23,6 +23,11 @@ Desktop app: `cd desktop && npm install && npx tauri dev`.
 4. Add a test in `tests/test_engines.py` (marked `slow`).
 5. Add it to the engines table in `README.md` and to `CHANGELOG.md`.
 
+## Extending Hibr without changing it
+
+Field lists, clean-ups, app pages and API routes can live in a package of their own: see
+[Add-ons](README.md#add-ons) and the top of [addons.py](src/hibr/addons.py).
+
 ## Rules of thumb
 
 - Models are never downloaded silently; every download goes through `hibr pull`.

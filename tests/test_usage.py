@@ -129,3 +129,82 @@ def test_api_and_cli(home):
     assert "$3.00 a month" in run("cloud", "limit").output and "No cloud limit" in run("cloud", "limit", "off").output
     assert json.loads((home / "settings.json").read_text()).get("cloud_limit") is None
     assert c.delete("/api/usage").json() == {"months": 1} and usage.summary()["pages"] == 0
+
+
+def _write(home, month, rows):
+    (home / "usage").mkdir(exist_ok=True)
+    (home / "usage" / f"{month}.jsonl").write_text("\n".join(json.dumps(
+        {"t": f"{month}-{day:02d}T10:00:00", "kind": "page", "engine": e, "model": None, "s": s, **more}) for day, e, s, more in rows))
+
+
+def test_days_and_insights_of_a_past_month(home):
+    paid = {"cloud": True, "in": 1, "out": 1, "cost": 0.01}
+    rows = [(1, "surya", 60, {})] + [(2, "surya", 8.0, {})] * 8 + [(3, "doctr", 1.0, {})] * 6 + [(9, "gemini", 4, paid)] * 5 + \
+           [(9, "gemini", 0, {"cached": True})] * 10
+    _write(home, "2025-02", rows)
+    u = usage.summary("2025-02")
+    assert u["by"] == "day" and len(u["bars"]) == 28 and u["bars"][8] == {"t": "2025-02-09T00:00:00", "pages": 5, "cached": 10}
+    assert next(r for r in u["engines"] if r["engine"] == "surya")["seconds"] == 8.0  # not the page that loaded the model
+    assert u["saved_seconds"] == 40 and u["saved_cost"] == pytest.approx(0.1)
+    text = {i["kind"]: i["text"] for i in u["insights"]}
+    assert text["cache"] == "The cache answered 10 pages and saved you about 40 seconds and $0.10 of cloud reads."
+    assert text["speed"].startswith("doctr reads a page in 1.0\u00a0s and surya in 8.0\u00a0s: 8 times faster here.")
+    assert text["cost"] == "gemini costs you about $1.00 per 100 pages." and "limit" not in text
+    assert text["busy"] == "Your busiest day was Sunday, February 9, with 15 pages."
+
+
+def test_few_pages_give_no_insights_and_the_limit_does(home, monkeypatch):
+    _write(home, "2025-02", [(1, "surya", 8, {}), (2, "doctr", 1, {})])
+    assert usage.summary("2025-02")["insights"] == []
+
+    class Day(usage.datetime):
+        @classmethod
+        def now(cls):
+            return cls(2025, 3, 10, 12)
+
+    monkeypatch.setattr(usage, "datetime", Day)
+    _write(home, "2025-03", [(5, "gemini", 4, {"cloud": True, "cost": 1.0})])
+    usage.set_limit(2)
+    assert usage.summary()["insights"][0]["text"] == "At this pace you reach your $2.00 cloud limit around March 20."
+    usage.set_limit(1)
+    assert "is reached" in usage.summary()["insights"][0]["text"]
+    usage.set_limit(50)
+    assert usage.summary()["insights"] == []
+
+
+def test_any_range_down_to_the_minute(home):
+    _write(home, "2025-02", [(27, "surya", 8, {}), (28, "surya", 8, {})])
+    _write(home, "2025-03", [(1, "surya", 8, {}), (2, "gemini", 4, {"cloud": True, "cost": 0.5})])
+    u = usage.summary(start="2025-02-28", end="2025-03-02")  # across two files; a date alone as the end is the whole day
+    assert (u["month"], u["by"], u["pages"], u["spent"], u["spent_this_month"]) == (None, "day", 3, 0.5, 0)
+    assert [b["pages"] for b in u["bars"]] == [1, 1, 1]
+    u = usage.summary(start="2025-02-28T09:30", end="2025-02-28T10:00")  # both ends included
+    assert u["by"] == "hour" and [(b["t"][11:16], b["pages"]) for b in u["bars"]] == [("09:00", 0), ("10:00", 1)]
+    assert usage.summary(start="2025-02-28T10:01", end="2025-02-28T12:00")["pages"] == 0
+    u = usage.summary(start="1999-01-01", end="2025-12-31")
+    assert u["by"] == "month" and u["bars"][0] == {"t": "2025-02-01T00:00:00", "pages": 2, "cached": 0} and u["bars"][1]["pages"] == 2
+    assert usage.summary(end="2025-02-27")["pages"] == 1
+    assert usage.summary(start="1999-01-01", end="2001-01-01")["bars"] == []
+
+
+def test_a_wrong_range_says_what_is_wrong(home):
+    from hibr.cli import app
+    from hibr.server import app as api
+
+    for bad, why in (({"start": "soon"}, "2026-12-22T14:30"), ({"start": "2025-03-02", "end": "2025-03-01"}, "after the end"),
+                     ({"month": "2025-03", "start": "2025-03-01"}, "not both")):
+        with pytest.raises(HibrError, match=why):
+            usage.summary(**bad)
+        assert TestClient(api).get("/api/usage", params=bad).status_code == 400
+    _write(home, "2025-02", [(27, "surya", 8, {})])
+    out = CliRunner().invoke(app, ["usage", "--from", "2025-02-27T09:00", "--to", "2025-02-27"]).output
+    assert "2025-02-27 09:00" in out and "surya" in out
+
+
+def test_the_limit_is_about_this_month_whatever_the_range(home):
+    OCR("gemini", langs="en").read_images([PAGE])
+    usage.set_limit(0.5)
+    now = usage.datetime.now()
+    assert "is reached" in usage.summary(start=(now - usage.timedelta(hours=1)).isoformat())["insights"][0]["text"]
+    past = usage.summary(start="2025-01-01", end="2025-01-31")
+    assert past["insights"] == [] and past["spent"] == 0 and past["spent_this_month"] == 0.55

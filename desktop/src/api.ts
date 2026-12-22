@@ -3,11 +3,17 @@
 export type BBox = [number, number, number, number];
 export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null; edited?: boolean }
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown; cached?: boolean; fallback?: string | null }
-export interface FieldValue { value: string | null; page: number | null; box: BBox | null; found: boolean | null; problem: string | null }
+export interface FieldValue { value: string | null; page: number | null; box: BBox | null; found: boolean | null; problem: string | null; /** machine form, when a template gives one */ normal: string | null }
 export interface FieldsResult { engine: string; values: Record<string, string | null>; fields: Record<string, FieldValue>; note: string | null; /** set by the app */ pageCount: number }
 export interface UsageRow { engine: string; model: string | null; cloud: boolean; pages: number; cached: number; fields: number; failed: number; seconds: number | null; input_tokens: number; output_tokens: number; cost: number | null; unpriced: number }
-export interface UsageSummary { month: string; months: string[]; limit: number | null; spent: number; unpriced: number; pages: number; cached: number; engines: UsageRow[]; enabled: boolean }
+export interface UsageSummary { month: string | null; start: string; end: string; spent_this_month: number; months: string[]; limit: number | null; spent: number; unpriced: number; pages: number; cached: number; engines: UsageRow[]; enabled: boolean;
+  by: "hour" | "day" | "month"; bars: UsageBar[]; saved_seconds: number; saved_cost: number; insights: { kind: string; text: string }[] }
+export interface UsageBar { /** start of the hour, day or month, local time */ t: string; pages: number; cached: number }
 export interface WatchState { running: boolean; folder?: string; out?: string; engine?: string; files: { name: string; error: string | null; time: number; saved: string | null }[] }
+export interface Choice { name: string; label: string; hint: string | null }
+/** What installed add-ons bring. `clean` always holds Hibr's own "basic" too. */
+export interface Addons { pages: { title: string; path: string; addon: string }[]; clean: Choice[]; fields: (Choice & { fields: string[] })[] }
+export const addonUrl = (path: string) => base + path;
 export interface CacheStats { entries: number; bytes: number; folder: string; enabled: boolean }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean; prompt: string | null }
@@ -52,7 +58,7 @@ export interface PullPlan { name: string; description: string; licence: string; 
   /** The pack must be installed before the model's files can be listed (paddle, easyocr). */
   pack_first?: boolean }
 export interface PreviewPage { width: number; height: number; ocr_width: number; ocr_height: number; png: string }
-export interface Preview { /** Set by the app: these pages were cleaned up. */ clean?: boolean; page_count: number; pages: PreviewPage[] }
+export interface Preview { /** Set by the app: these pages were cleaned up. */ clean?: string; page_count: number; pages: PreviewPage[] }
 export interface CompareRow { engine: string; text?: string; seconds?: number; error?: string; pages?: Page[] }
 export interface PullEvent { status: string; file?: string; completed?: number | null; total?: number | null; error?: string; name?: string; size?: number }
 
@@ -139,7 +145,7 @@ export const api = {
   modelServer: () => call<ModelServer>("/api/server"),
   setModelServer: (url: string | null) => call<ModelServer>("/api/server", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }),
-  usage: (month?: string) => call<UsageSummary>(`/api/usage${month ? `?month=${month}` : ""}`),
+  usage: (start: string, end: string) => call<UsageSummary>(`/api/usage?${new URLSearchParams({ start, end })}`),
   setCloudLimit: (usd: number | null) => call<UsageSummary>("/api/usage/limit", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usd }) }),
   setPrice: (name: string, price: { input?: number; output?: number; page?: number }) => call<unknown>("/api/usage/price", {
@@ -149,6 +155,7 @@ export const api = {
   startWatch: (o: { folder: string; engine: string; langs: string; format: string }) => call<WatchState>("/api/watch", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),
   stopWatch: () => call<WatchState>("/api/watch", { method: "DELETE" }),
+  addons: () => call<Addons>("/api/addons"),
   cacheStats: () => call<CacheStats>("/api/cache"),
   clearCache: () => call<{ removed: number }>("/api/cache", { method: "DELETE" }),
   serverSuggestions: () => call<ServerSuggestion[]>("/api/server/suggestions"),
@@ -156,8 +163,8 @@ export const api = {
   plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
   remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),
   /** Page images; with clean, the pages as the clean-up leaves them (that is where the boxes are). */
-  preview: async (file: Blob, name: string, clean = false): Promise<Preview> =>
-    ({ ...await call<Preview>("/api/preview", { method: "POST", body: form(file, name, { clean: clean ? "basic" : undefined }) }), clean }),
+  preview: async (file: Blob, name: string, clean = ""): Promise<Preview> =>
+    ({ ...await call<Preview>("/api/preview", { method: "POST", body: form(file, name, { clean: clean || undefined }) }), clean }),
   ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string; cache?: boolean; clean?: string }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "json" }) }),
   /** Re-read one area of one page; box in page pixels (the same space as the line boxes). */
@@ -165,9 +172,9 @@ export const api = {
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, {
       engine: o.engine, langs: o.langs, clean: o.clean, pages: String(o.page), region: o.box.map((v) => v.toFixed(1)).join(","), format: "json" }) }),
   /** Named fields; the values are looked up in the result on screen, so their boxes fit the page shown. */
-  fields: async (file: Blob, name: string, o: { fields: string[]; engine: string; langs: string; clean?: string; result: OcrResult }): Promise<FieldsResult> =>
+  fields: async (file: Blob, name: string, o: { fields: string[]; list?: string; engine: string; langs: string; clean?: string; result: OcrResult }): Promise<FieldsResult> =>
     ({ ...await call<FieldsResult>("/api/fields", { method: "POST", body: form(file, name, {
-      fields: JSON.stringify(o.fields), engine: o.engine, langs: o.langs, clean: o.clean,
+      fields: JSON.stringify(o.fields), list: o.list, engine: o.engine, langs: o.langs, clean: o.clean,
       result: JSON.stringify({ engine: o.result.engine, languages: o.result.languages, pages: o.result.pages }) }) }), pageCount: o.result.pages.length }),
   /** This result as it is now, in a standard OCR format (PAGE XML: a zip when there are several pages). */
   exportResult: async (name: string, result: OcrResult, format: "hocr" | "alto" | "page"): Promise<Blob> => {

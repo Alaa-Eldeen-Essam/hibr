@@ -138,6 +138,7 @@ jobs:
 
   checksums:
     needs: desktop
+    if: ${{ !cancelled() }}  # one system without a build must not leave the others without checksums and notes
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}

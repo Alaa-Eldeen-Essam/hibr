@@ -417,7 +417,7 @@ def fields_cmd(file: Path = typer.Argument(..., exists=True, help="Image or PDF"
     import json
 
     from .errors import HibrError
-    from .fields import extract, named_list
+    from .fields import extract, finisher, named_list
 
     _no_cache(no_cache)
     try:
@@ -426,7 +426,8 @@ def fields_cmd(file: Path = typer.Argument(..., exists=True, help="Image or PDF"
             more, check = named_list(field_list)
             names += more
         with err.status("Looking for the fields ..."):
-            r = extract(file, names, langs=lang, engine=model, pages=_parse_pages(pages), clean=clean, check=check)
+            r = extract(file, names, langs=lang, engine=model, pages=_parse_pages(pages), clean=clean, check=check,
+                        finish=finisher(field_list) if field_list else None)
     except HibrError as e:
         _fail(str(e))
     except Exception as e:
@@ -550,6 +551,8 @@ def watch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
 
 @app.command("usage")
 def usage_cmd(month: Optional[str] = typer.Argument(None, help="e.g. 2026-12 (default: this month)"),
+              start: Optional[str] = typer.Option(None, "--from", help="Start of a range, e.g. 2026-12-01 or 2026-12-22T14:30"),
+              end: Optional[str] = typer.Option(None, "--to", help="End of a range, included (default: now)"),
               clear: bool = typer.Option(False, "--clear", help="Delete every count, of all months")):
     """Pages read per engine, cache hits, and what the cloud reads cost (an estimate)."""
     from rich.table import Table
@@ -561,13 +564,14 @@ def usage_cmd(month: Optional[str] = typer.Argument(None, help="e.g. 2026-12 (de
         console.print(f"[green]✓[/] removed the counts of {usage.clear()} month(s)")
         return
     try:
-        u = usage.summary(month)
+        u = usage.summary(month, start, end)
     except HibrError as e:
         _fail(str(e))
+    when = f"in {u['month']}" if u["month"] else f"from {u['start'][:16]} to {u['end'][:16]}".replace("T", " ")
     if not u["engines"]:
-        console.print(f"Nothing read in {u['month']} yet.")
+        console.print(f"Nothing read in {u['month']} yet." if u["month"] else f"Nothing read {when}.")
     else:
-        t = Table(title=f"Usage in {u['month']}")
+        t = Table(title=f"Usage {when}")
         for col in ("Engine", "Pages", "From cache", "Fields", "Seconds a page", "Tokens in / out", "Cost"):
             t.add_column(col, justify="left" if col == "Engine" else "right")
         for r in u["engines"]:
@@ -576,6 +580,8 @@ def usage_cmd(month: Optional[str] = typer.Argument(None, help="e.g. 2026-12 (de
                       "" if r["seconds"] is None else f"{r['seconds']:.1f}",
                       f"{r['input_tokens']:,} / {r['output_tokens']:,}" if r["cloud"] else "", money)
         console.print(t)
+        for i in u["insights"]:
+            console.print(f"• {i['text']}", highlight=False)
     limit = "no limit set (hibr cloud limit 5)" if u["limit"] is None else f"limit ${u['limit']:.2f} a month"
     console.print(f"Cloud: about ${u['spent']:.4f}, {limit}")
     if u["unpriced"]:
@@ -815,6 +821,9 @@ def serve(host: str = typer.Option("127.0.0.1", "--host", help="Use 0.0.0.0 to a
 
 
 def main():
+    from . import addons
+
+    addons.add_commands(app)
     app()
 
 

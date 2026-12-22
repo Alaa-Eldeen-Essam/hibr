@@ -186,6 +186,8 @@ phrases copy in their logical order, including rows that mix both directions.
 
 ```
 
+  A field list from an [add-on](../README.md#add-ons) can also check the values and give each one in a machine form (`normal`).
+
 ## What this does not do
 
 - It does not correct words. What the engine read is what you get, apart from the number rules above.

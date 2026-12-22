@@ -10,10 +10,14 @@ lower. A monthly limit (`hibr cloud limit 5`) stops cloud reads once the estimat
 
 from __future__ import annotations
 
+import calendar
 import json
+import math
 import os
+import re
+import statistics
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .config import get_setting, home, set_setting
@@ -42,6 +46,8 @@ PRICES: dict[str, dict[str, tuple[float, float]]] = {
 }
 GOOGLE_VISION_FREE, GOOGLE_VISION_PAGE = 1000, 0.0015  # cloud.google.com/vision/pricing: pages free a month, then each
 
+MONTH = r"\d{4}-(0[1-9]|1[0-2])"
+
 _lock = threading.Lock()
 
 
@@ -67,7 +73,7 @@ def months() -> list[str]:
 
 def entries(month: str | None = None) -> list[dict]:
     month = month or this_month()
-    if len(month) != 7 or not month.replace("-", "").isdigit():
+    if not re.fullmatch(MONTH, month):
         raise HibrError("A month looks like 2026-12")
     out = []
     try:
@@ -221,20 +227,74 @@ def metered(engine, image, kind: str = "page"):
     return lines
 
 
-def summary(month: str | None = None) -> dict:
-    """Totals per engine and model for a month, for the CLI, the API and the app's Usage page."""
+def _moment(text: str, end: bool = False) -> datetime:
+    """A local time from "2026-12-22" or "2026-12-22T14:30". A date alone as the end means that whole day."""
+    try:
+        t = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+        if t.tzinfo:
+            t = t.astimezone().replace(tzinfo=None)
+    except (ValueError, OverflowError, OSError):
+        raise HibrError(f"{text!r} is not a date or time. Write 2026-12-22 or 2026-12-22T14:30") from None
+    return t.replace(hour=23, minute=59, second=59) if end and len(text.strip()) == 10 else t
+
+
+def period(month: str | None = None, start: str | None = None, end: str | None = None) -> tuple[datetime, datetime]:
+    """The first and last moment (both included) of a month, or of any range. No start: from the first count; no end: now."""
+    if start or end:
+        if month:
+            raise HibrError("Give a month or a start and end, not both")
+        first = _moment(start) if start else datetime.strptime(min([*months(), this_month()]), "%Y-%m")
+        last = _moment(end, end=True) if end else datetime.now().replace(microsecond=0)
+        if first > last:
+            raise HibrError("The start is after the end")
+        return first, last
     month = month or this_month()
+    if not re.fullmatch(MONTH, month):
+        raise HibrError("A month looks like 2026-12")
+    y, m = int(month[:4]), int(month[5:])
+    return datetime(y, m, 1), datetime(y, m, calendar.monthrange(y, m)[1], 23, 59, 59)
+
+
+def between(first: datetime, last: datetime) -> list[dict]:
+    a, b = first.isoformat(timespec="seconds"), last.isoformat(timespec="seconds")
+    return [e for m in reversed(months()) if a[:7] <= m <= b[:7] for e in entries(m) if a <= e["t"] <= b]
+
+
+def _bars(read: list[dict], first: datetime, last: datetime) -> tuple[str, list[dict]]:
+    """Pages for each hour (up to 2 days), day (up to 3 months) or month of a range, empty ones included."""
+    span = last - first
+    by, size = ("hour", 13) if span <= timedelta(days=2) else ("day", 10) if span <= timedelta(days=93) else ("month", 7)
+    if by == "month" and read:  # a range that starts long before the first count: no years of empty bars
+        first = max(first, datetime.fromisoformat(read[0]["t"]))
+        last = max(first, min(last, datetime.now()))
+    at = first.replace(minute=0, second=0, microsecond=0, **({} if by == "hour" else {"hour": 0}), **({"day": 1} if by == "month" else {}))
+    bars: dict[str, dict] = {}
+    while at <= last and (read or by != "month"):
+        t = at.isoformat(timespec="seconds")
+        bars[t[:size]] = {"t": t, "pages": 0, "cached": 0}
+        at = (at + timedelta(days=32)).replace(day=1) if by == "month" else at + timedelta(**{f"{by}s": 1})
+    for e in read:
+        if (e.get("cached") or e["kind"] == "page") and (bar := bars.get(e["t"][:size])):
+            bar["cached" if e.get("cached") else "pages"] += 1
+    return by, list(bars.values())
+
+
+def summary(month: str | None = None, start: str | None = None, end: str | None = None) -> dict:
+    """Totals per engine and model for a month or any range, for the CLI, the API and the app's Usage page."""
+    first, last = period(month, start, end)
+    read = between(first, last)
+    by, bars = _bars(read, first, last)
     rows: dict[tuple, dict] = {}
-    for e in entries(month):
+    for e in read:
         r = rows.setdefault((e["engine"], e.get("model")), {
             "engine": e["engine"], "model": e.get("model"), "cloud": False, "pages": 0, "cached": 0, "fields": 0,
-            "failed": 0, "seconds": 0.0, "input_tokens": 0, "output_tokens": 0, "cost": None, "unpriced": 0})
+            "failed": 0, "seconds": [], "input_tokens": 0, "output_tokens": 0, "cost": None, "unpriced": 0})
         if e.get("cached"):
             r["cached"] += 1
             continue
         if e["kind"] == "page":
             r["pages"] += 1
-            r["seconds"] += e.get("s", 0)
+            r["seconds"].append(e.get("s", 0))
         elif e["kind"] in ("fields", "failed"):
             r[e["kind"]] += 1
         if e.get("cloud"):
@@ -247,12 +307,66 @@ def summary(month: str | None = None) -> dict:
                 r["cost"] = (r["cost"] or 0) + e["cost"]
     out = sorted(rows.values(), key=lambda r: (-(r["cost"] or 0), -r["pages"] - r["cached"]))
     for r in out:
-        r["seconds"] = round(r["seconds"] / r["pages"], 2) if r["pages"] else None  # the average per page
+        # the typical page: the first one also loads the model, which would distort an average
+        r["seconds"] = round(statistics.median(r["seconds"]), 2) if r["seconds"] else None
         r["cost"] = None if r["cost"] is None else round(r["cost"], 6)
-    return {"month": month, "months": sorted({*months(), this_month()}, reverse=True), "limit": limit(),
+    u = {"month": None if start or end else first.strftime("%Y-%m"), "start": first.isoformat(timespec="seconds"),
+            "end": last.isoformat(timespec="seconds"), "spent_this_month": round(spent(), 6), "months": sorted({*months(), this_month()}, reverse=True), "limit": limit(),
             "spent": round(sum(r["cost"] or 0 for r in out), 6), "unpriced": sum(r["unpriced"] for r in out),
             "pages": sum(r["pages"] for r in out), "cached": sum(r["cached"] for r in out), "engines": out,
-            "enabled": enabled()}
+            "by": by, "bars": bars, "saved_seconds": round(sum(r["cached"] * (r["seconds"] or 0) for r in out), 1),
+            "saved_cost": round(sum(r["cached"] * r["cost"] / (r["pages"] + r["fields"] + r["failed"]) for r in out
+                                    if r["cost"] and r["pages"]), 6), "enabled": enabled()}
+    u["insights"] = insights(u)
+    return u
+
+
+def _duration(seconds: float) -> str:
+    if seconds < 90:
+        return f"{seconds:.0f} seconds"
+    return f"{seconds / 60:.0f} minutes" if seconds < 5400 else f"{seconds / 3600:.1f} hours"
+
+
+def _money(usd: float) -> str:
+    return f"${usd:.4f}" if 0 < usd < 0.01 else f"${usd:.2f}"
+
+
+def insights(u: dict) -> list[dict]:
+    """What stands out in the numbers of a period, most useful first: [{"kind", "text"}]. Each needs enough pages to mean
+    something; a period with few pages gives none. The limit is about this month, so only a period up to now has it."""
+    out = []
+    now = datetime.now()
+    current = u["start"] <= now.isoformat(timespec="seconds") and u["end"] >= (now - timedelta(minutes=1)).isoformat(timespec="seconds")
+    used = u["spent_this_month"]
+    if current and u["limit"] and used >= u["limit"]:
+        out.append({"kind": "limit", "text": f"Your cloud limit of {_money(u['limit'])} is reached, so cloud reads are paused "
+                                             "until next month or a higher limit."})
+    elif current and u["limit"] and used and now.day >= 3:
+        day = math.ceil(u["limit"] / (used / now.day))
+        if day <= calendar.monthrange(now.year, now.month)[1]:
+            out.append({"kind": "limit", "text": f"At this pace you reach your {_money(u['limit'])} cloud limit around "
+                                                 f"{now.replace(day=day):%B} {day}."})
+    if u["cached"] >= 5:
+        gain = [f"about {_duration(u['saved_seconds'])}"] if u["saved_seconds"] >= 5 else []
+        if u["saved_cost"] >= 0.01:
+            gain.append(f"{_money(u['saved_cost'])} of cloud reads")
+        out.append({"kind": "cache", "text": f"The cache answered {u['cached']:,} pages" + (f" and saved you {' and '.join(gain)}." if gain else ".")})
+    timed = sorted((r for r in u["engines"] if r["pages"] >= 5 and r["seconds"]), key=lambda r: r["seconds"])
+    if len(timed) > 1 and (times := timed[-1]["seconds"] / timed[0]["seconds"]) >= 1.5:
+        fast, slow = timed[0], timed[-1]
+        out.append({"kind": "speed", "text": f"{fast['engine']} reads a page in {fast['seconds']:.1f}\u00a0s and {slow['engine']} in "
+                                             f"{slow['seconds']:.1f}\u00a0s: {times:.0f} times faster here. Compare them on one of your "
+                                             "pages to see if it reads as well."})
+    paid = [r for r in u["engines"] if r["cost"] and r["pages"] >= 5]
+    if paid:
+        top = max(paid, key=lambda r: r["cost"] / r["pages"])
+        out.append({"kind": "cost", "text": f"{top['engine']} costs you about {_money(100 * top['cost'] / top['pages'])} per 100 pages."})
+    busy = max(u["bars"], key=lambda b: b["pages"] + b["cached"], default=None)
+    if busy and u["pages"] + u["cached"] >= 20 and sum(bool(b["pages"] + b["cached"]) for b in u["bars"]) > 2:
+        t = datetime.fromisoformat(busy["t"])
+        when = {"hour": f"{t:%A} {t:%H}:00 to {t + timedelta(hours=1):%H}:00", "day": f"{t:%A}, {t:%B} {t.day}", "month": f"{t:%B %Y}"}[u["by"]]
+        out.append({"kind": "busy", "text": f"Your busiest {u['by']} was {when}, with {busy['pages'] + busy['cached']:,} pages."})
+    return out[:4]
 
 
 def clear() -> int:

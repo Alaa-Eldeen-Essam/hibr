@@ -65,6 +65,7 @@ def basic(image: Image.Image) -> Image.Image:
     return contrast(straighten(image))
 
 
+basic.label, basic.hint = "Straighten", "Straighten a crooked scan and darken a faint one before reading"
 PIPELINES: dict[str, Pipeline] = {"basic": basic, "straighten": straighten, "contrast": contrast}
 
 
