@@ -3,7 +3,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/screenshots/hero.png, docs/screenshots/fields.png, .github/workflows/pages.yml]
+    paths: [site/**, docs/screenshots/**, .github/workflows/pages.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,8 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          cp docs/screenshots/hero.png site/hero.png
-          cp docs/screenshots/fields.png site/fields.png
+          cp docs/screenshots/*.png site/
           cp assets/logo/png/hibr-icon-128.png site/icon.png
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
