@@ -69,6 +69,28 @@ def _http_error(e: Exception) -> HTTPException:
     return HTTPException(500, f"{type(e).__name__}: {e}")
 
 
+def _cleaned(images: list, clean: Optional[str]) -> list:
+    if not clean:
+        return images
+    from .preprocess import get as pipeline
+
+    run = pipeline(clean)
+    return [run(im) for im in images]
+
+
+def _result_from_json(text: str) -> Result:
+    """A result the app sends back (perhaps edited), as /api/ocr returned it."""
+    try:
+        r = json.loads(text)
+        pages = [Page(index=int(p["index"]), width=int(p["width"]), height=int(p["height"]),
+                      lines=[Line(text=str(l.get("text", "")), bbox=tuple(l["bbox"]) if l.get("bbox") else None,
+                                  confidence=l.get("confidence"), label=l.get("label")) for l in p.get("lines", [])])
+                 for p in r["pages"]]
+        return Result(engine=str(r.get("engine", "")), languages=list(r.get("languages", [])), pages=pages)
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise HTTPException(422, f"result is not a Hibr result: {e}")
+
+
 def _pages(spec: Optional[str]):
     if not spec:
         return None
@@ -555,10 +577,7 @@ async def ocr(file: UploadFile = File(...),
     data = await _upload_bytes(file)
     try:
         images = load_pages(data, _pages(pages))
-        if clean:  # clean here, so a searchable PDF and a region re-read use the same cleaned pages as the boxes
-            from .preprocess import get as pipeline
-
-            images = [pipeline(clean)(im) for im in images]
+        images = _cleaned(images, clean)  # here, so a searchable PDF and a region re-read use the pages the boxes are on
         reader, lock = _engine(engine, langs, device)
         with lock:
             reader.refine_numbers, reader.fix_digits, reader.layout = refine_numbers, fix_digits, layout
@@ -602,24 +621,16 @@ async def ocr(file: UploadFile = File(...),
 
 
 @app.post("/api/pdf")
-async def pdf_from_result(file: UploadFile = File(...), result: str = Form(...)):
+async def pdf_from_result(file: UploadFile = File(...), result: str = Form(...), clean: Optional[str] = Form(None)):
     """A searchable PDF from a result you already have (for example after editing lines in the app): the text
-    layer is your text, the pages are the uploaded file. Nothing is read again."""
+    layer is your text, the pages are the uploaded file. Nothing is read again.
+    clean: the clean-up the result was read with, so the pages match its boxes."""
     data = await _upload_bytes(file)
-    try:
-        r = json.loads(result)
-        pages = [Page(index=int(p["index"]), width=int(p["width"]), height=int(p["height"]),
-                      lines=[Line(text=str(l.get("text", "")), bbox=tuple(l["bbox"]) if l.get("bbox") else None,
-                                  confidence=l.get("confidence"), label=l.get("label")) for l in p.get("lines", [])])
-                 for p in r["pages"]]
-    except (ValueError, KeyError, TypeError) as e:
-        raise HTTPException(422, f"result is not a Hibr result: {e}")
+    res = _result_from_json(result)
     try:
         from .pdf import searchable_pdf
 
-        images = load_pages(data, [p.index for p in pages])
-        body = searchable_pdf(Result(engine=str(r.get("engine", "")), languages=list(r.get("languages", [])),
-                                     pages=pages), images)
+        body = searchable_pdf(res, _cleaned(load_pages(data, [p.index for p in res.pages]), clean))
     except Exception as e:
         raise _http_error(e)
     stem = (file.filename or "document").rsplit(".", 1)[0]
@@ -627,19 +638,47 @@ async def pdf_from_result(file: UploadFile = File(...), result: str = Form(...))
                     headers={"Content-Disposition": f'attachment; filename="{stem}.ocr.pdf"'})
 
 
+@app.post("/api/export")
+def export_result(result: str = Form(...), format: str = Form(...), name: str = Form("page.png")):
+    """A result you already have (edits included) as hocr, alto or page (PAGE XML). PAGE XML holds one page per
+    file, so several pages come as a zip. name: the document's file name, written into PAGE XML."""
+    import io
+    import zipfile
+
+    res = _result_from_json(result)
+    if not res.pages:
+        raise HTTPException(422, "the result has no pages")
+    if format == "hocr":
+        return Response(res.to_hocr(), media_type="text/html; charset=utf-8")
+    if format == "alto":
+        return Response(res.to_alto(), media_type="application/xml")
+    if format != "page":
+        raise HTTPException(422, "format must be hocr, alto or page")
+    if len(res.pages) == 1:
+        return Response(res.to_page_xml(0, name), media_type="application/xml")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for i, p in enumerate(res.pages):
+            z.writestr(f"page_{p.index + 1:04d}.xml", res.to_page_xml(i, name))
+    return Response(buf.getvalue(), media_type="application/zip")
+
+
 @app.post("/api/preview")
-async def preview(file: UploadFile = File(...), max_pages: int = Form(20), width: int = Form(1200)):
-    """Page images for display (PNG, base64). OCR boxes are in the pixel space of `ocr_width` x `ocr_height`."""
+async def preview(file: UploadFile = File(...), max_pages: int = Form(20), width: int = Form(1200),
+                  clean: Optional[str] = Form(None)):
+    """Page images for display (PNG, base64). OCR boxes are in the pixel space of `ocr_width` x `ocr_height`.
+    clean: show the pages as that clean-up leaves them (the boxes of a read with `clean` are on those)."""
     import base64
     import io
 
     data = await _upload_bytes(file)
     try:
         pages = load_pages(data)
+        shown = _cleaned(pages[:max_pages], clean)
     except Exception as e:
         raise _http_error(e)
     out = []
-    for img in pages[:max_pages]:
+    for img in shown:
         small = img.copy()
         small.thumbnail((width, width * 4))
         buf = io.BytesIO()

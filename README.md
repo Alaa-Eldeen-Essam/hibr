@@ -132,7 +132,9 @@ tables, and right-to-left lines stay right to left.
 - **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
   area again with another engine, correct the result, and replace the old lines. When the engine gives no line
   positions, a *Replaces* menu shows which line will be replaced (the closest one is picked for you).
-- **Save** as text, Markdown, JSON with boxes, or a **searchable PDF**; your edits are kept in every format.
+- **Clean up** straightens a crooked scan and darkens a faint one before reading, and shows you the cleaned page.
+- **Save** as text, Markdown, JSON with boxes, hOCR, ALTO, PAGE XML, or a **searchable PDF**; your edits are kept in
+  every format.
 - **Compare** several engines on the same page, side by side.
 - **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file.
 - **Models:** each card shows the languages a model reads, whether it returns boxes or plain text, what hardware it
@@ -258,7 +260,7 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 | Endpoint | What it does |
 |---|---|
 | `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response; `clean=basic` straightens and lifts faint pages first; `cache=false` reads again; `format=hocr`, `alto` or `page` (one page) for the standard OCR formats |
-| `POST /api/pdf` | A searchable PDF from a result you already have (for example after editing), without reading again |
+| `POST /api/pdf` · `POST /api/export` | A searchable PDF, or hOCR, ALTO or PAGE XML, from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
 | `GET /api/cache` · `DELETE /api/cache` | The result cache: pages and size; empty it. `POST /api/ocr` takes `cache=false` to read again |
 | `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
@@ -462,7 +464,7 @@ explains how to set up, run the tests and add an engine.
 | What | Why |
 |---|---|
 | **Fresh benchmark** | Re-run the benchmark on the current version and add `lighton-ocr`, `glm-ocr`, `dots-ocr` and the other newer models, so `auto` can use them with evidence, and so the clean-up step below has numbers to beat. |
-| **Clean up the image before reading** | A first step is in (`--clean basic`: straighten tilted scans up to 15 degrees, lift faint pages). Next: measure it on new tilted, faint and photographed test pages for every engine, offer it in the app, and try more methods, keeping what scores best. |
+| **Clean up the image before reading** | A first step is in (`--clean basic`: straighten tilted scans up to 15 degrees, lift faint pages). Next: measure it on new tilted, faint and photographed test pages for every engine, and try more methods, keeping what scores best. |
 | **Comparison pages** | One page per language and document type on the website, with every engine's results with and without clean-up, the Hibr version, the date and one command to reproduce it. |
 | **Fields as JSON** | Pull named fields (an ID number, a date, an invoice total) from a page into JSON, not just lines of text. |
 | **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |

@@ -72,6 +72,9 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [langs, setLangs] = useState<string[]>(savedLangs);
   const [refine, setRefine] = useState(false);
   const [layout, setLayout] = useState(false);
+  const [clean, setClean] = useState(doc.preview?.clean ?? false);
+  /** The clean-up the page on screen went through: re-reads and exports must use the same page the boxes are on. */
+  const shownClean = doc.preview?.clean ? "basic" : undefined;
   const hasLayout = ctx.models.some((m) => m.name === "paddle-layout");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -97,7 +100,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setEditing(null);
     setDoc({ file, preview: null, result: null });
     try {
-      const preview = await api.preview(file, file.name);
+      const preview = await api.preview(file, file.name, clean);
       setDoc({ file, preview, result: null });
       await run(file, preview);
     } catch (e) {
@@ -109,7 +112,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const unread = unreadLangs(engine, langs, ctx.engines);
 
   // "Run again" with nothing changed means a real new read; after a change, a cached result is what the user wants.
-  const settingsNow = JSON.stringify([engine, langs, refine, layout]);
+  const settingsNow = JSON.stringify([engine, langs, refine, layout, clean]);
   const shownWith = useRef<string | null>(null);
   async function run(file = doc.file, preview = doc.preview, fresh = false) {
     if (!file || !cloudConsent(engine, ctx.engines)) return;
@@ -119,7 +122,8 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setBusy(true);
     setError(null);
     try {
-      const result = await api.ocr(file, file.name, { engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout,
+      if (!!preview?.clean !== clean) preview = await api.preview(file, file.name, clean);
+      const result = await api.ocr(file, file.name, { clean: clean ? "basic" : undefined, engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout,
                                                       cache: fresh ? false : undefined });
       setDoc({ file, preview, result });
       shownWith.current = settingsNow;
@@ -204,7 +208,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     if (!area || !doc.file || !cloudConsent(area.engine, ctx.engines)) return;
     setArea({ ...area, busy: true, error: undefined });
     try {
-      const r = await api.ocrRegion(doc.file, doc.file.name, { engine: area.engine, langs: langs.join(","), page: page + 1, box: area.box });
+      const r = await api.ocrRegion(doc.file, doc.file.name, { engine: area.engine, langs: langs.join(","), page: page + 1, box: area.box, clean: shownClean });
       const lines = r.pages[0]?.lines ?? [];
       const text = lines.map((l) => l.text).join("\n");
       setArea({ ...area, busy: false, lines, text, target: guessTarget(text) });
@@ -268,13 +272,20 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                        (area.box[2] - area.box[0]) / shown.ocr_width, (area.box[3] - area.box[1]) / shown.ocr_height] : null;
 
   const stem = doc.file?.name.replace(/\.[^.]+$/, "") ?? "document";
-  async function save(kind: "txt" | "md" | "json" | "pdf") {
+  async function save(kind: SaveKind) {
     if (!doc.result || !doc.file) return;
     try {
       let blob: Blob;
       if (kind === "pdf") {
         ctx.toast("Building a searchable PDF …");
-        blob = await api.pdfFromResult(doc.file, doc.file.name, doc.result);
+        blob = await api.pdfFromResult(doc.file, doc.file.name, doc.result, shownClean);
+      } else if (kind === "hocr" || kind === "alto" || kind === "page") {
+        blob = await api.exportResult(doc.file.name, doc.result, kind);
+        const ext = kind === "hocr" ? "hocr" : kind === "page" && doc.result.pages.length > 1 ? "zip" : "xml";
+        const name = `${stem}.${kind === "hocr" ? "hocr" : `${kind}.${ext}`}`;
+        if (await saveFile(name, blob, ext.toUpperCase(), ext))
+          ctx.toast(shownClean ? "Saved. Its boxes fit the cleaned-up page, not the original file" : "Saved");
+        return;
       } else {
         const body = kind === "txt" ? doc.result.text : kind === "md" ? doc.result.markdown : JSON.stringify(doc.result, null, 2);
         blob = new Blob([body], { type: "text/plain;charset=utf-8" });
@@ -306,6 +317,9 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
         <label className="toggle" title={hasLayout ? "Label titles, headers and tables, and fix the reading order" : "Pull paddle-layout in Models to enable"}
                style={{ opacity: hasLayout ? 1 : 0.5 }}>
           <input type="checkbox" disabled={!hasLayout} checked={layout && hasLayout} onChange={(e) => setLayout(e.target.checked)} /> Layout
+        </label>
+        <label className="toggle" title="Straighten a crooked scan and darken a faint one before reading">
+          <input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} /> Clean up
         </label>
         <div className="spacer" />
         {cloud && <span className="badge accent" title="This engine uploads the page to an online service">cloud · page leaves this computer</span>}
@@ -479,14 +493,17 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   );
 }
 
-function SaveMenu({ disabled, onSave }: { disabled: boolean; onSave: (k: "txt" | "md" | "json" | "pdf") => void }) {
+type SaveKind = "txt" | "md" | "json" | "pdf" | "hocr" | "alto" | "page";
+
+function SaveMenu({ disabled, onSave }: { disabled: boolean; onSave: (k: SaveKind) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="pop-wrap">
       <button className="btn" disabled={disabled} onClick={() => setOpen(!open)}><IconSave /> Save</button>
       {open && (
         <div className="pop" style={{ width: 230, left: "auto", right: 0 }} onMouseLeave={() => setOpen(false)}>
-          {([["pdf", "Searchable PDF"], ["txt", "Plain text (.txt)"], ["md", "Markdown (.md)"], ["json", "JSON with boxes"]] as const).map(([k, label]) => (
+          {([["pdf", "Searchable PDF"], ["txt", "Plain text (.txt)"], ["md", "Markdown (.md)"], ["json", "JSON with boxes"],
+             ["hocr", "hOCR (.hocr)"], ["alto", "ALTO XML"], ["page", "PAGE XML"]] as const).map(([k, label]) => (
             <div key={k} className="lang-row" onClick={() => { setOpen(false); onSave(k); }}>{label}</div>
           ))}
         </div>

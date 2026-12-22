@@ -72,3 +72,52 @@ def test_api_formats(monkeypatch, tmp_path):
     send = lambda fmt: client.post("/api/ocr", files={"file": ("s.png", b"x")}, data={"format": fmt})  # noqa: E731
     assert "ocr_page" in send("hocr").text and send("alto").headers["content-type"].startswith("application/xml")
     assert send("page").status_code == 422  # two pages: PAGE XML holds one
+
+
+def test_export_endpoint_keeps_edits_and_zips_page_xml():
+    import io
+    import json
+    import zipfile
+
+    import hibr.server as srv
+
+    client = TestClient(srv.app)
+    send = lambda pages, fmt: client.post("/api/export", data={  # noqa: E731
+        "result": json.dumps({"engine": "e", "languages": ["en"], "pages": pages}), "format": fmt, "name": "scan.pdf"})
+    page = lambda i: {"index": i, "width": 100, "height": 50, "lines": [{"text": f"edited {i}", "bbox": [1, 2, 60, 12]}]}  # noqa: E731
+    assert "edited" in send([page(0)], "hocr").text and ET.fromstring(send([page(0)], "alto").content) is not None
+    assert "edited 0" in send([page(0)], "page").text
+    z = zipfile.ZipFile(io.BytesIO(send([page(0), page(2)], "page").content))
+    assert z.namelist() == ["page_0001.xml", "page_0003.xml"] and b"edited 2" in z.read("page_0003.xml")
+    assert send([page(0)], "docx").status_code == 422 and send([], "hocr").status_code == 422
+    assert client.post("/api/export", data={"result": "[]", "format": "hocr"}).status_code == 422
+
+
+def test_preview_and_pdf_use_the_cleaned_page():
+    import io
+    import json
+    from pathlib import Path
+
+    import pypdfium2 as pdfium
+    from PIL import Image
+
+    import hibr.server as srv
+    from hibr.preprocess import basic
+
+    page = Image.open(Path(__file__).parent / "data" / "invoice_ar_en.png").convert("RGB").rotate(
+        6, expand=True, fillcolor="white")
+    buf = io.BytesIO()
+    page.save(buf, "PNG")
+    client, want = TestClient(srv.app), basic(page).size
+    assert want != page.size
+    files = lambda: {"file": ("s.png", buf.getvalue())}  # noqa: E731
+    raw = client.post("/api/preview", files=files()).json()["pages"][0]
+    cleaned = client.post("/api/preview", files=files(), data={"clean": "basic"}).json()["pages"][0]
+    assert (raw["ocr_width"], raw["ocr_height"]) == page.size
+    assert (cleaned["ocr_width"], cleaned["ocr_height"]) == want
+    assert client.post("/api/preview", files=files(), data={"clean": "nope"}).status_code == 400
+    result = json.dumps({"engine": "e", "languages": ["en"], "pages": [
+        {"index": 0, "width": want[0], "height": want[1], "lines": [{"text": "hi", "bbox": [5, 5, 60, 25]}]}]})
+    r = client.post("/api/pdf", files=files(), data={"result": result, "clean": "basic"})
+    w, h = pdfium.PdfDocument(r.content)[0].get_size()
+    assert abs(w / h - want[0] / want[1]) < 0.01

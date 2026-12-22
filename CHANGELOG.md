@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (22 Dec 2026)
 
+- App: a **Clean up** switch in Read (the page shown, its boxes, area re-reads and the PDF all use the cleaned page), and
+  hOCR, ALTO and PAGE XML in the Save menu, edits included. New `POST /api/export`; `clean=basic` also on
+  `POST /api/preview` and `/api/pdf`.
 - **hOCR, ALTO and PAGE XML.** `-f hocr | alto | page` in `hibr run` and `batch`, `format=` on `POST /api/ocr`,
   `result.to_hocr()`, `to_alto()`, `to_page_xml(i)`: every line's box and confidence, for OCRmyPDF, Transkribus,
   eScriptorium and archives. Word boxes are estimated from the line's box. ALTO and PAGE output is checked against
@@ -30,8 +33,7 @@
   images (Ollama's `/api/show` capabilities) and downloads a vision model for you, with progress and Stop, plus
   suggestions (`glm-ocr`, `qwen3-vl:2b`, `deepseek-ocr`). Engine menus refresh when the window gets focus and leave out
   text-only models. New `hibr server pull <model>`, `POST /api/server/pull` and `GET /api/server/suggestions`.
-- README: Future work ranked by impact, with new rows: a fresh benchmark, then image clean-up, then comparison pages per language and
-  document type, and picking and pulling Ollama models in the app.
+- README: Future work is now ranked by impact.
 - README and website: the engine count now says what it is, 17 local and 8 cloud (25 in all), instead of
   "25+ local". The README links CONTRIBUTING.md, and the GitHub repo links the website.
 

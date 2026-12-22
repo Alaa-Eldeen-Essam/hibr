@@ -47,7 +47,7 @@ export interface PullPlan { name: string; description: string; licence: string; 
   /** The pack must be installed before the model's files can be listed (paddle, easyocr). */
   pack_first?: boolean }
 export interface PreviewPage { width: number; height: number; ocr_width: number; ocr_height: number; png: string }
-export interface Preview { page_count: number; pages: PreviewPage[] }
+export interface Preview { /** Set by the app: these pages were cleaned up. */ clean?: boolean; page_count: number; pages: PreviewPage[] }
 export interface CompareRow { engine: string; text?: string; seconds?: number; error?: string; pages?: Page[] }
 export interface PullEvent { status: string; file?: string; completed?: number | null; total?: number | null; error?: string; name?: string; size?: number }
 
@@ -140,16 +140,27 @@ export const api = {
   removeKey: (provider: string) => call<{ removed: boolean }>(`/api/keys/${provider}`, { method: "DELETE" }),
   plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
   remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  preview: (file: Blob, name: string) => call<Preview>("/api/preview", { method: "POST", body: form(file, name, {}) }),
-  ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string; cache?: boolean }) =>
+  /** Page images; with clean, the pages as the clean-up leaves them (that is where the boxes are). */
+  preview: async (file: Blob, name: string, clean = false): Promise<Preview> =>
+    ({ ...await call<Preview>("/api/preview", { method: "POST", body: form(file, name, { clean: clean ? "basic" : undefined }) }), clean }),
+  ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string; cache?: boolean; clean?: string }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "json" }) }),
   /** Re-read one area of one page; box in page pixels (the same space as the line boxes). */
-  ocrRegion: (file: Blob, name: string, o: { engine: string; langs: string; page: number; box: BBox }) =>
+  ocrRegion: (file: Blob, name: string, o: { engine: string; langs: string; page: number; box: BBox; clean?: string }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, {
-      engine: o.engine, langs: o.langs, pages: String(o.page), region: o.box.map((v) => v.toFixed(1)).join(","), format: "json" }) }),
+      engine: o.engine, langs: o.langs, clean: o.clean, pages: String(o.page), region: o.box.map((v) => v.toFixed(1)).join(","), format: "json" }) }),
+  /** This result as it is now, in a standard OCR format (PAGE XML: a zip when there are several pages). */
+  exportResult: async (name: string, result: OcrResult, format: "hocr" | "alto" | "page"): Promise<Blob> => {
+    const f = new FormData();
+    f.append("result", JSON.stringify({ engine: result.engine, languages: result.languages, pages: result.pages }));
+    f.append("format", format); f.append("name", name);
+    const r = await fetch(base + "/api/export", { method: "POST", body: f });
+    if (!r.ok) throw new ApiError(r.status, (await r.json().catch(() => ({}))).detail ?? "export failed");
+    return r.blob();
+  },
   /** Searchable PDF whose text layer is this result as it is now (edits and replaced areas included). */
-  pdfFromResult: (file: Blob, name: string, result: OcrResult) =>
-    call<Blob>("/api/pdf", { method: "POST", body: form(file, name, { result: JSON.stringify({ engine: result.engine, languages: result.languages, pages: result.pages }) }) }),
+  pdfFromResult: (file: Blob, name: string, result: OcrResult, clean?: string) =>
+    call<Blob>("/api/pdf", { method: "POST", body: form(file, name, { clean, result: JSON.stringify({ engine: result.engine, languages: result.languages, pages: result.pages }) }) }),
   ocrPdf: (file: Blob, name: string, o: { engine: string; langs: string }) =>
     call<Blob>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "pdf" }) }),
   compare: (file: Blob, name: string, engines: string[], langs: string) =>
