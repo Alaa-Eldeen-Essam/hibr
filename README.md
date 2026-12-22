@@ -421,25 +421,27 @@ with every engine's times) are in [docs/benchmark.md](https://github.com/Alaa-El
 
 ## Future work
 
-Planned next, roughly in this order. Ideas and pull requests are welcome in
+Planned next, ranked by impact: the top rows help the most people the most. Ideas and pull requests are welcome in
 [Issues](https://github.com/Alaa-Eldeen-Essam/hibr/issues); [CONTRIBUTING.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CONTRIBUTING.md)
 explains how to set up, run the tests and add an engine.
 
 | What | Why |
 |---|---|
-| **Result cache** | Reading the same file with the same engine and languages again comes back instantly, and cloud reads are not paid twice. |
-| **Cloud cost tracking and a spending limit** | Pages, tokens and an estimated cost per provider, and an optional monthly limit, so there are no surprise bills. |
-| **Usage panel in the app** | Pages read per engine, cloud spending and cache hits at a glance. |
+| **Fresh benchmark** | Re-run the benchmark on the current version and add `lighton-ocr`, `glm-ocr`, `dots-ocr` and the other newer models, so `auto` can use them with evidence, and so the clean-up step below has numbers to beat. |
+| **Clean up the image before reading** | Straighten and rotate tilted scans and fix faint or low-contrast pages before every engine reads them, trying several methods and keeping what scores best. Tested on new sets of phone photos and tilted scans. |
+| **Comparison pages** | One page per language and document type on the website, with every engine's results with and without clean-up, the Hibr version, the date and one command to reproduce it. |
+| **Pick and pull Ollama models in the app** | Today the app lists your Ollama models only if Ollama was already running when Hibr started, and has no way to choose or download one from inside Hibr. Add a model picker for your model server that refreshes, shows which models can read images, and pulls a vision model for you. |
 | **MCP server** | AI assistants and agents can read documents through Hibr, on your computer. |
-| **Automatic fallback** | If an engine fails on a page, the next suitable one reads it instead. |
-| **Watch folder** | Drop files into a folder and Hibr reads them as they arrive. |
-| **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |
-| **Benchmarks for the newer models** | Scores for `lighton-ocr`, `glm-ocr`, `dots-ocr` and the others, so `auto` can use them with evidence. |
-| **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
-| **hOCR, ALTO and PAGE XML export** | The standard OCR formats that libraries, archives and tools such as OCRmyPDF and Transkribus read, with every line's box. |
-| **Clean up the image before reading** | Straighten, crop and flatten phone photos and fix faint or noisy scans, so every engine reads them better. |
-| **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
 | **Fields as JSON** | Pull named fields (an ID number, a date, an invoice total) from a page into JSON, not just lines of text. |
+| **Result cache** | Reading the same file with the same engine and languages again comes back instantly, and cloud reads are not paid twice. |
+| **Automatic fallback** | If an engine fails on a page, the next suitable one reads it instead. |
+| **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
+| **Cloud cost tracking and a spending limit** | Pages, tokens and an estimated cost per provider, and an optional monthly limit, so there are no surprise bills. |
+| **Watch folder** | Drop files into a folder and Hibr reads them as they arrive. |
+| **hOCR, ALTO and PAGE XML export** | The standard OCR formats that libraries, archives and tools such as OCRmyPDF and Transkribus read, with every line's box. |
+| **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
+| **Usage panel in the app** | Pages read per engine, cloud spending and cache hits at a glance. |
+| **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |
 | **Corrections as training data** | Lines you fix in the app saved as image and text pairs, ready to fine-tune an engine on your own documents. |
 | **Verified engines** | Each engine marked as tested by Hibr, checked against its docs, or community, with its benchmark score. |
 

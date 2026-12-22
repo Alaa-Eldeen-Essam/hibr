@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- README: Future work ranked by impact, with new rows: a fresh benchmark, then image clean-up, then comparison pages per language and
+  document type, and picking and pulling Ollama models in the app.
 - README and website: the engine count now says what it is, 17 local and 8 cloud (25 in all), instead of
   "25+ local". The README links CONTRIBUTING.md, and the GitHub repo links the website.
 
