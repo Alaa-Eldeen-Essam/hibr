@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hibr OCR: like Ollama, but for OCR</title>
-<meta name="description" content="Hibr OCR is a free, open-source tool to pull, run and compare 25+ OCR engines and models (17 run offline on your own computer, 8 in the cloud) in 100+ languages: Tesseract, PaddleOCR, EasyOCR, Surya, GLM-OCR, DeepSeek-OCR and more. Desktop app, command line, REST API and Python library.">
+<meta name="description" content="Hibr OCR is a free, open-source tool to pull, run and compare 25+ OCR engines and models (17 run offline on your own computer, 8 in the cloud) in 100+ languages: Tesseract, PaddleOCR, EasyOCR, Surya, GLM-OCR, DeepSeek-OCR and more. Get text, tables, searchable PDFs, or named fields as JSON. Desktop app, command line, REST API, Python library and MCP server.">
 <link rel="canonical" href="https://alaa-eldeen-essam.github.io/hibr/">
 <link rel="icon" href="icon.png">
 <meta property="og:type" content="website">
@@ -16,6 +16,7 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Hibr OCR","alternateName":"Hibr",
  "description":"Like Ollama, but for OCR: pull, run and compare 25+ OCR engines and models, local and cloud, in 100+ languages.",
+ "featureList":["Read scans, photos and PDFs offline","Named fields as JSON","Searchable PDF, Markdown, JSON, hOCR, ALTO and PAGE XML","Compare OCR engines side by side","MCP server for AI agents","Watch folder"],
  "applicationCategory":"UtilitiesApplication","operatingSystem":"Windows, macOS, Linux",
  "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0",
  "url":"https://alaa-eldeen-essam.github.io/hibr/","downloadUrl":"https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest",
@@ -36,11 +37,12 @@
   .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; text-decoration: none; font-weight: 600; border: 1px solid var(--line); color: var(--text); }
   .btn.primary { background: var(--accent); color: var(--ink); border-color: var(--accent); }
   .hero { margin: 40px auto 8px; width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--line); }
+  .shot { margin-top: 20px; }
   .video { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
   .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .cap { text-align: center; color: var(--muted); font-size: 15px; margin: 0 0 48px; }
   h2 { font-size: 28px; margin: 56px 0 16px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
   .card h3 { margin: 0 0 6px; font-size: 18px; }
   .card p { margin: 0; color: var(--muted); font-size: 15.5px; overflow-wrap: anywhere; }
@@ -72,18 +74,36 @@
      alt="Hibr OCR reading a Japanese invoice, a Hindi rent receipt and an English invoice, with a box around every line it found">
 <p class="cap">The same app reading Japanese, Hindi and English. Hibr picks the best installed engine for each language.</p>
 
+<h2>Get the fields you need, as JSON</h2>
+<p>Name what you want from a document: an invoice number, a date, a total. A small vision model finds the values on your
+  computer, and Hibr checks each one against the page and shows you where it is. What is not in the document comes back
+  empty.</p>
+<pre><code>hibr fields invoice.pdf "Invoice No" Date "Total due" "Purchase order"
+{
+  "Invoice No": "2025-204",
+  "Date": "March 21, 2025",
+  "Total due": "534.60",
+  "Purchase order": null
+}</code></pre>
+<img class="hero shot" src="fields.png" width="1440" height="860" loading="lazy"
+     alt="The Fields tab in Hibr: invoice number, date, customer, sales tax and total picked out of an invoice, with the total highlighted on the page">
+<p class="cap">Click a value to see it on the page. Models can still pick the wrong text, so check the values that matter.</p>
+
 <h2>Watch the 6-minute walkthrough</h2>
 <div class="video"><iframe src="https://www.youtube-nocookie.com/embed/Gw3_e3u_kMw" title="Hibr OCR walkthrough"
   allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>
-<p class="cap">Install, pick engines for your languages, read, fix, save a searchable PDF, compare engines.
+<p class="cap">Install, pick engines for your languages, read, fix, save a searchable PDF, compare engines. Recorded before
+  named fields, clean-up and the watch folder were added.
   <a href="https://youtu.be/Gw3_e3u_kMw">Open on YouTube</a></p>
 
 <h2>What Hibr does</h2>
 <div class="grid">
   <div class="card"><h3>Local and private</h3><p>Models download once, with every file and its size shown first. Pages never leave your computer unless you pick a cloud engine.</p></div>
   <div class="card"><h3>Every language</h3><p>100+ languages in Latin, Cyrillic, Chinese, Japanese, Korean, Devanagari, Arabic, Thai and more scripts. <code>auto</code> picks the best engine for yours and says why.</p></div>
-  <div class="card"><h3>Real documents</h3><p>Line boxes, tables, reading order and searchable PDFs. Fix a line, or re-read one area with another engine.</p></div>
+  <div class="card"><h3>Real documents</h3><p>Line boxes, tables, reading order and searchable PDFs. Straighten a crooked scan, fix a line, or re-read one area with another engine.</p></div>
   <div class="card"><h3>Compare engines</h3><p>Run several engines on the same page, side by side, with their speed, and keep the best answer.</p></div>
+  <div class="card"><h3>Hands-free</h3><p>Watch a folder: scans that arrive in it are read and saved on their own. Or read a whole folder at once.</p></div>
+  <div class="card"><h3>Cloud costs in view</h3><p>See what cloud reads cost and set a monthly limit. A page read before comes from the cache, so it is not paid for twice.</p></div>
 </div>
 
 <h2>Engines and models</h2>
@@ -92,12 +112,13 @@
   Hugging Face. Your own Ollama or OpenAI-compatible server works too.</p>
 <p>Cloud (with your own key): Gemini, Claude, OpenAI, Mistral OCR, OpenRouter, Groq, Google Cloud Vision, OCR.space.</p>
 
-<h2>Four ways to use it</h2>
+<h2>Five ways to use it</h2>
 <div class="grid">
   <div class="card"><h3>Desktop app</h3><p>Windows, macOS and Linux. Drop a scan, photo or PDF and see the text next to the page. No Python needed.</p></div>
   <div class="card"><h3>Command line</h3><p><code>hibr pull</code>, <code>hibr run</code>, <code>hibr compare</code>, the way you use Ollama.</p></div>
   <div class="card"><h3>REST API</h3><p><code>hibr serve</code> answers on your own computer, with interactive docs.</p></div>
   <div class="card"><h3>Python library</h3><p><code>OCR("auto", langs="ja").read("scan.pdf")</code> gives text, Markdown or JSON with boxes.</p></div>
+  <div class="card"><h3>AI agents</h3><p><code>hibr mcp</code> lets your AI assistant read documents on your computer and point to where it found an answer.</p></div>
 </div>
 <pre><code>pip install "hibr[server,pdf]"
 hibr catalog                                    # what can be pulled
@@ -111,6 +132,7 @@ hibr compare scan.png -m surya,glm-ocr,paddle -l ja</code></pre>
   <tr><td>Pull models on demand, size shown first</td><td>Yes</td><td>Yes</td><td>By hand</td><td>–</td></tr>
   <tr><td>Classic OCR engines and OCR vision models</td><td>Yes, 17 local + 8 cloud</td><td>General vision models</td><td>One engine</td><td>One provider</td></tr>
   <tr><td>Line boxes, tables, searchable PDF</td><td>Yes</td><td>Text only</td><td>Usually boxes</td><td>Varies</td></tr>
+  <tr><td>Named fields with their place on the page</td><td>Yes</td><td>JSON, no position</td><td>–</td><td>Some, paid</td></tr>
   <tr><td>Compare engines side by side</td><td>Yes</td><td>–</td><td>–</td><td>–</td></tr>
   <tr><td>Works offline</td><td>Yes</td><td>Yes</td><td>Yes</td><td>–</td></tr>
   <tr><td>Desktop app to read, fix and save documents</td><td>Yes</td><td>Chat app</td><td>–</td><td>Web console</td></tr>
@@ -130,6 +152,7 @@ hibr compare scan.png -m surya,glm-ocr,paddle -l ja</code></pre>
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr">Source</a> ·
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest">Download</a> ·
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/pipeline.md">How it reads a page</a> ·
   Apache-2.0
 </footer>
 </div>

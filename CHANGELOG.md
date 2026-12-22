@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New guide, [How Hibr reads a page](docs/pipeline.md): reading order, number clean-up, the searchable PDF and the cache, with
+  examples that the tests run.
+- Website: named fields, AI agents, watch folder, page clean-up and the cloud spending limit.
+
 ## 0.8.0 (22 Dec 2026)
 
 - **Cloud costs and a monthly limit.** Every cloud read is counted with its tokens and an estimated cost, from the

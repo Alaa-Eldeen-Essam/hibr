@@ -150,6 +150,8 @@ tables, and right-to-left lines stay right to left.
   engine menu as `server:<model>`. With Ollama, Settings marks which models can read images and downloads a vision
   model for you (with progress and a Stop button); the menus pick up new models when you come back to the window. Cloud engines ask before the first page leaves your computer.
 
+<p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/fields.png" alt="The Fields tab: invoice number, date, customer, tax and total picked out of an invoice, with the total highlighted on the page" width="820"></p>
+
 | Compare engines on the same page | Pull and manage models | Light theme |
 |---|---|---|
 | ![Compare](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/compare.png) | ![Models](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/models.png) | ![Light theme](https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/screenshots/read-light.png) |
@@ -308,6 +310,8 @@ Engines stay loaded between requests: in a local test, Surya took 11.5 s on the 
 second. The API listens on 127.0.0.1 by default and has no authentication.
 
 ## Python
+
+How the pieces fit together, from the file to the searchable PDF: [How Hibr reads a page](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/pipeline.md).
 
 ```python
 from hibr import OCR
