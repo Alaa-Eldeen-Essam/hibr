@@ -8,6 +8,7 @@ import { LineText } from "../components/LineText";
 import { RecommendDialog } from "../components/RecommendDialog";
 import { PromptButton } from "../components/PromptButton";
 import type { Ctx } from "../App";
+import { FieldsTab } from "../components/FieldsTab";
 import { langName, saveLangs, savedLangs } from "../languages";
 
 export interface DocState { file: File | null; preview: Preview | null; result: OcrResult | null }
@@ -80,7 +81,9 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [error, setError] = useState<ApiError | null>(null);
   const [page, setPage] = useState(0);
   const [hot, setHot] = useState<number | null>(null);
-  const [tab, setTab] = useState<"lines" | "md" | "json">("lines");
+  const [tab, setTab] = useState<"lines" | "md" | "json" | "fields">("lines");
+  /** The field value pointed at in the Fields tab. */
+  const [pointed, setPointed] = useState<{ page: number; box: BBox } | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const [picking, setPicking] = useState(false);
   const [drag, setDrag] = useState<[number, number, number, number] | null>(null); // fractions of the page
@@ -413,6 +416,12 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                                     width: `${((l.bbox[2] - l.bbox[0]) / shown.ocr_width) * 100}%`,
                                     height: `${((l.bbox[3] - l.bbox[1]) / shown.ocr_height) * 100}%` }} />
                     ))}
+                    {pointed && pointed.page === page && (
+                      <div className="box hot" ref={(el) => el?.scrollIntoView({ block: "nearest" })}
+                           style={{ pointerEvents: "none", left: `${(pointed.box[0] / shown.ocr_width) * 100}%`, top: `${(pointed.box[1] / shown.ocr_height) * 100}%`,
+                                    width: `${((pointed.box[2] - pointed.box[0]) / shown.ocr_width) * 100}%`,
+                                    height: `${((pointed.box[3] - pointed.box[1]) / shown.ocr_height) * 100}%` }} />
+                    )}
                     {areaRect && <div className="area" style={{ left: `${areaRect[0] * 100}%`, top: `${areaRect[1] * 100}%`,
                                                                width: `${areaRect[2] * 100}%`, height: `${areaRect[3] * 100}%` }} />}
                     {picking && <div className="picker"
@@ -428,9 +437,9 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
               <div className="pane-head">
                 <span className="title">Text</span>
                 <div className="tabs" style={{ marginInlineStart: 8 }}>
-                  {(["lines", "md", "json"] as const).map((t) => (
+                  {(["lines", "md", "json", "fields"] as const).map((t) => (
                     <button key={t} className={`tab ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>
-                      {t === "lines" ? "Lines" : t === "md" ? "Markdown" : "JSON"}
+                      {t === "lines" ? "Lines" : t === "md" ? "Markdown" : t === "json" ? "JSON" : "Fields"}
                     </button>
                   ))}
                 </div>
@@ -470,6 +479,10 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                   </div>
                 )}
                 {doc.result && tab === "md" && <div className="md">{doc.result.markdown}</div>}
+                {doc.result && doc.file && tab === "fields" && (
+                  <FieldsTab ctx={ctx} file={doc.file} result={doc.result} langs={langs} clean={shownClean}
+                             onShow={(at, go) => { setPointed(at); if (at && go) setPage(at.page); }} />
+                )}
                 {doc.result && tab === "json" && <pre className="code">{JSON.stringify(doc.result.pages[page], null, 2)}</pre>}
               </div>
               {doc.result && (

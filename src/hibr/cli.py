@@ -400,6 +400,47 @@ def _fallback_note(result) -> None:
             err.print(f"[yellow]page {p.index + 1}:[/] read by {p.fallback}")
 
 
+@app.command("fields")
+def fields_cmd(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
+               names: Optional[list[str]] = typer.Argument(None, help='The fields to find, e.g. date total "invoice number"'),
+               lang: str = typer.Option("en", "--lang", "-l", help="Languages in the document, e.g. en or fr,en"),
+               model: str = typer.Option("auto", "--model", "-m", help="auto (glm-ocr), hf:<org>/<repo>, server:<model>, "
+                                                                       "or a cloud chat model such as gemini"),
+               pages: Optional[str] = typer.Option(None, "--pages", "-p", help="e.g. 1 or 1,3-5 (default: all)"),
+               full: bool = typer.Option(False, "--full", help="Also the page, the box and whether each value was found"),
+               field_list: Optional[str] = typer.Option(None, "--list", help="A field list added by an installed package"),
+               clean: Optional[str] = typer.Option(None, "--clean", help="Clean pages up first: basic"),
+               no_cache: bool = typer.Option(False, "--no-cache", help="Ask again even if this page was asked before")):
+    """Pick named fields out of a document as JSON: hibr fields invoice.pdf "invoice number" date total"""
+    import json
+
+    from .errors import HibrError
+    from .fields import extract, named_list
+
+    _no_cache(no_cache)
+    try:
+        names, check = list(names or []), None
+        if field_list:
+            more, check = named_list(field_list)
+            names += more
+        with err.status("Looking for the fields ..."):
+            r = extract(file, names, langs=lang, engine=model, pages=_parse_pages(pages), clean=clean, check=check)
+    except HibrError as e:
+        _fail(str(e))
+    except Exception as e:
+        _fail(f"{model} failed: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
+    text = r.to_json(indent=2) if full else json.dumps(r.values, ensure_ascii=False, indent=2)
+    sys.stdout.write(text + "\n")
+    sys.stdout.flush()
+    for n, v in r.fields.items():
+        if v.problem or v.found is False:
+            why = v.problem or "an OCR read of the page did not find this text"
+            err.print(f"[yellow]check {n}:[/] {why}")
+    if r.note:
+        err.print(f"[yellow]{r.note}[/]")
+    err.print(f"[dim]{r.engine}[/]")
+
+
 OUT_SUFFIX = {"md": ".md", "text": ".txt", "json": ".json", "pdf": ".ocr.pdf", "hocr": ".hocr", "alto": ".alto.xml",
               "page": ".page.xml"}
 

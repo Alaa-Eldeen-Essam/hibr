@@ -638,6 +638,43 @@ async def pdf_from_result(file: UploadFile = File(...), result: str = Form(...),
                     headers={"Content-Disposition": f'attachment; filename="{stem}.ocr.pdf"'})
 
 
+def _field_names(text: str) -> list[str]:
+    """A JSON list, or names separated by commas or new lines."""
+    try:
+        got = json.loads(text)
+        if isinstance(got, list):
+            return [str(n) for n in got]
+    except ValueError:
+        pass
+    return text.replace("\n", ",").split(",")
+
+
+@app.post("/api/fields")
+async def fields(file: UploadFile = File(...), fields: str = Form(...), langs: str = Form("en"),
+                 engine: str = Form("auto"), pages: Optional[str] = Form(None), clean: Optional[str] = Form(None),
+                 result: Optional[str] = Form(None), cache: bool = Form(True), list: Optional[str] = Form(None)):
+    """Named fields as JSON: {values: {name: value or null}, fields: {name: {value, page, box, found, problem}}}.
+    fields: a JSON list, or names separated by commas. engine: auto (glm-ocr), hf:, server: or a cloud chat model.
+    result: a result of this file you already have, to look the values up in (else the page is read by OCR once).
+    list: a field list added by an installed package, on top of `fields`."""
+    from starlette.concurrency import run_in_threadpool
+
+    from .fields import extract, named_list
+
+    data = await _upload_bytes(file)
+    read = _result_from_json(result) if result else None
+    try:
+        names, check = _field_names(fields), None
+        if list:
+            more, check = named_list(list)
+            names += more
+        r = await run_in_threadpool(extract, data, names, langs, engine, _pages(pages), clean=clean, read=read,
+                                    use_cache=cache, check=check)
+    except Exception as e:
+        raise _http_error(e)
+    return r.to_dict()
+
+
 @app.post("/api/export")
 def export_result(result: str = Form(...), format: str = Form(...), name: str = Form("page.png")):
     """A result you already have (edits included) as hocr, alto or page (PAGE XML). PAGE XML holds one page per

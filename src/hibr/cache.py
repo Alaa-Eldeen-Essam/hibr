@@ -44,9 +44,8 @@ def _path(k: str) -> Path:
 
 
 def get(k: str, index: int) -> Page | None:
-    try:
-        d = json.loads(_path(k).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    d = get_json(k)
+    if d is None:
         return None
     lines = [Line(text=ln["text"], bbox=tuple(ln["bbox"]) if ln.get("bbox") else None,
                   confidence=ln.get("confidence"), label=ln.get("label")) for ln in d["lines"]]
@@ -54,9 +53,19 @@ def get(k: str, index: int) -> Page | None:
 
 
 def put(k: str, page: Page) -> None:
+    put_json(k, {"width": page.width, "height": page.height, "seconds": page.seconds,
+                 "lines": [asdict(ln) for ln in page.lines], "saved": time.time()})
+
+
+def get_json(k: str) -> dict | None:
+    try:
+        return json.loads(_path(k).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def put_json(k: str, data: dict) -> None:
     p = _path(k)
-    data = {"width": page.width, "height": page.height, "seconds": page.seconds,
-            "lines": [asdict(ln) for ln in page.lines], "saved": time.time()}
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")

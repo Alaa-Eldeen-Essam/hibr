@@ -60,7 +60,9 @@ class LlamaServer:
         self.stop()
         raise TimeoutError("llama-server did not become ready")
 
-    def chat(self, image: Image.Image, prompt: str, max_tokens: int = 4096, text_first: bool = False) -> str:
+    def chat(self, image: Image.Image, prompt: str, max_tokens: int = 4096, text_first: bool = False,
+             schema: dict | None = None) -> str:
+        """One image and a prompt. schema: a JSON schema the answer must follow (llama.cpp enforces it)."""
         buf = io.BytesIO()
         image.save(buf, format="PNG")
         b64 = base64.b64encode(buf.getvalue()).decode()
@@ -70,6 +72,8 @@ class LlamaServer:
             content = [text, *content] if text_first else [*content, text]
         body = {"model": self.model.spec.alias, "temperature": 0, "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": content}]}
+        if schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}
         req = urllib.request.Request(f"{self.url}/v1/chat/completions", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=900) as r:

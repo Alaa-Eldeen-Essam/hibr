@@ -5,7 +5,7 @@
     hibr mcp --root D:/docs       # only read files inside these folders
 
 Tools: read_document (text plus every line with its pixel box), find_text (where a word or number is, with its page
-and box) and list_engines. Needs `pip install hibr[mcp]` (the official MCP Python SDK, v2).
+and box), extract_fields (named fields as JSON) and list_engines. Needs `pip install hibr[mcp]` (the official MCP Python SDK, v2).
 """
 
 from __future__ import annotations
@@ -56,6 +56,14 @@ class Match(BaseModel):
     box: list[float] | None = Field(None, description="[x1, y1, x2, y2] of that line, in page pixels")
 
 
+class FieldOut(BaseModel):
+    name: str
+    value: str | None = Field(description="as printed; null when the field is not in the document")
+    page: int | None = Field(None, description="page number, counted from 1")
+    box: list[float] | None = Field(None, description="[x1, y1, x2, y2] of the line it is in, in page pixels")
+    found: bool | None = Field(None, description="whether an OCR read of the page has this text too")
+
+
 class EngineOut(BaseModel):
     name: str
     ready: bool = Field(description="installed (local) or key set (cloud)")
@@ -92,17 +100,20 @@ def build(allow_cloud: bool = False, roots: list[Path] | None = None):
         title="Hibr OCR",
         instructions=("Reads documents (images and PDFs) on this computer with local OCR engines. read_document returns "
                       "the text and every line with its pixel box; find_text says on which page and where a word or "
-                      "number is. Give the document's languages as codes, e.g. 'en' or 'fr,en'."),
+                      "number is; extract_fields picks out named fields. Give the document's languages as codes, e.g. 'en' or 'fr,en'."),
         website_url="https://alaa-eldeen-essam.github.io/hibr/",
     )
+
+    def allow(engine: str) -> None:
+        cloud = {e["name"] for e in list_engines() if e["cloud"]}
+        if engine.strip().lower().split(":")[0] in cloud and not allow_cloud:
+            raise ToolError(f"{engine} is a cloud engine and would upload the page. The user must start the "
+                            "server with `hibr mcp --allow-cloud` to allow it; use a local engine or 'auto'.")
 
     def ocr_for(engine: str, langs: str, layout: bool) -> OCR:
         key = (engine, langs, layout)
         if key not in pool:
-            cloud = {e["name"] for e in list_engines() if e["cloud"]}
-            if engine.split(":")[0] in cloud and not allow_cloud:
-                raise ToolError(f"{engine} is a cloud engine and would upload the page. The user must start the "
-                                "server with `hibr mcp --allow-cloud` to allow it; use a local engine or 'auto'.")
+            allow(engine)
             try:
                 pool[key] = OCR(engine, langs=langs, layout=layout)
             except HibrError as e:
@@ -152,6 +163,26 @@ def build(allow_cloud: bool = False, roots: list[Path] | None = None):
         _, res = run(path, langs, engine, pages, False)
         return [Match(page=pg.index + 1, text=ln.text, box=list(ln.bbox) if ln.bbox else None)
                 for pg in res.pages for ln in pg.lines if want in "".join(ln.text.split()).casefold()]
+
+    @mcp.tool(annotations=READ_ONLY)
+    def extract_fields(path: str, fields: list[str], langs: str = "en", engine: str = "auto",
+                       pages: str | None = None) -> list[FieldOut]:
+        """Pick named fields out of a document, e.g. ["invoice number", "date", "total"]: each value with its page and box.
+
+        A field that is not in the document has value null. found=false means an OCR read of the page did not find that
+        text, so don't rely on it. Use the names printed on the document when you know them. engine: "auto" is a local
+        model (glm-ocr)."""
+        from .fields import extract
+
+        p = checked(path)
+        with lock:
+            allow(engine)
+            try:
+                got = extract(p, fields, langs=langs, engine=engine, pages=_pages(pages))
+            except HibrError as e:
+                raise ToolError(str(e)) from e
+        return [FieldOut(name=n, value=v.value, page=None if v.page is None else v.page + 1,
+                         box=list(v.box) if v.box else None, found=v.found) for n, v in got.fields.items()]
 
     @mcp.tool(name="list_engines", annotations=READ_ONLY)
     def list_engines_tool() -> list[EngineOut]:

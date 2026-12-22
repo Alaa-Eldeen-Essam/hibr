@@ -310,3 +310,19 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .hf-add label { display: block; margin-bottom: 8px; }
 .hf-row { display: flex; gap: 10px; align-items: center; }
 .hf-row .input { flex: 1; }
+
+/* Read: Fields tab */
+.fields { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px; }
+.fields form { display: flex; flex-direction: column; gap: 8px; }
+.fields textarea { width: 100%; box-sizing: border-box; height: auto; padding: 9px 12px; resize: vertical; font: inherit; }
+.fields-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.fields-bar .select { flex: 1; min-width: 180px; }
+.fields table { width: 100%; border-collapse: collapse; }
+.fields tr { border-bottom: 1px solid var(--line); }
+.fields tr.at { cursor: pointer; }
+.fields tr.at:hover { background: var(--accent-soft); }
+.fields th { text-align: start; font-weight: 500; color: var(--muted); padding: 9px 12px 9px 0; vertical-align: top; }
+.fields td { padding: 9px 8px; overflow-wrap: anywhere; }
+.fields .state { text-align: end; white-space: nowrap; }
+.fields .none { color: var(--faint); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }

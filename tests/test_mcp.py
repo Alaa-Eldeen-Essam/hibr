@@ -86,3 +86,18 @@ async def test_root_limits_which_files_are_read(monkeypatch, tmp_path):
 
 def test_page_ranges():
     assert _pages("1,3-5") == [0, 2, 3, 4] and _pages("") is None
+
+
+@pytest.mark.anyio
+async def test_extract_fields_and_its_cloud_consent(server, monkeypatch):
+    from hibr import fields
+
+    got = fields.Fields("glm-ocr", {"total": fields.FieldValue("1,250.00", 0, (1, 2, 3, 4), True), "iban": fields.FieldValue()})
+    monkeypatch.setattr(fields, "extract", lambda *a, **k: got)
+    async with Client(server) as c:
+        r = await c.call_tool("extract_fields", {"path": str(IMG), "fields": ["total", "iban"]})
+        out = r.structured_content["result"]
+        assert (out[0]["value"], out[0]["page"], out[0]["box"], out[0]["found"]) == ("1,250.00", 1, [1, 2, 3, 4], True)
+        assert out[1]["value"] is None
+        r = await c.call_tool("extract_fields", {"path": str(IMG), "fields": ["total"], "engine": "Gemini:x"})
+        assert r.is_error and "--allow-cloud" in r.content[0].text

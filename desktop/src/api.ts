@@ -3,6 +3,8 @@
 export type BBox = [number, number, number, number];
 export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null; edited?: boolean }
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown; cached?: boolean; fallback?: string | null }
+export interface FieldValue { value: string | null; page: number | null; box: BBox | null; found: boolean | null; problem: string | null }
+export interface FieldsResult { engine: string; values: Record<string, string | null>; fields: Record<string, FieldValue>; note: string | null; /** set by the app */ pageCount: number }
 export interface CacheStats { entries: number; bytes: number; folder: string; enabled: boolean }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean; prompt: string | null }
@@ -149,6 +151,11 @@ export const api = {
   ocrRegion: (file: Blob, name: string, o: { engine: string; langs: string; page: number; box: BBox; clean?: string }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, {
       engine: o.engine, langs: o.langs, clean: o.clean, pages: String(o.page), region: o.box.map((v) => v.toFixed(1)).join(","), format: "json" }) }),
+  /** Named fields; the values are looked up in the result on screen, so their boxes fit the page shown. */
+  fields: async (file: Blob, name: string, o: { fields: string[]; engine: string; langs: string; clean?: string; result: OcrResult }): Promise<FieldsResult> =>
+    ({ ...await call<FieldsResult>("/api/fields", { method: "POST", body: form(file, name, {
+      fields: JSON.stringify(o.fields), engine: o.engine, langs: o.langs, clean: o.clean,
+      result: JSON.stringify({ engine: o.result.engine, languages: o.result.languages, pages: o.result.pages }) }) }), pageCount: o.result.pages.length }),
   /** This result as it is now, in a standard OCR format (PAGE XML: a zip when there are several pages). */
   exportResult: async (name: string, result: OcrResult, format: "hocr" | "alto" | "page"): Promise<Blob> => {
     const f = new FormData();

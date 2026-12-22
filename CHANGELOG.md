@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 (22 Dec 2026)
+
+- **Named fields as JSON.** Name what you want (an invoice number, a date, a total) and get the values: a Fields tab in
+  the app, `hibr fields invoice.pdf "invoice number" date total`, `hibr.extract_fields(...)`, `POST /api/fields`, and
+  `extract_fields` in the MCP server. GLM-OCR fills them in on your computer; `hf:`, `server:` and cloud chat models work
+  too. Every value is looked up in a separate OCR read, which gives its box and says whether the page has that text;
+  fields that are not in the document are null. Other packages can add field lists through the `hibr.fields` entry
+  point group.
+
 ## 0.6.0 (22 Dec 2026)
 
 - App: a **Clean up** switch in Read (the page shown, its boxes, area re-reads and the PDF all use the cleaned page), and

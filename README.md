@@ -132,6 +132,8 @@ tables, and right-to-left lines stay right to left.
 - **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
   area again with another engine, correct the result, and replace the old lines. When the engine gives no line
   positions, a *Replaces* menu shows which line will be replaced (the closest one is picked for you).
+- **Fields:** name what you want (an invoice number, a date, a total) and get each value, with a click showing where it
+  is on the page. Copy or save them as JSON.
 - **Clean up** straightens a crooked scan and darkens a faint one before reading, and shows you the cleaned page.
 - **Save** as text, Markdown, JSON with boxes, hOCR, ALTO, PAGE XML, or a **searchable PDF**; your edits are kept in
   every format.
@@ -203,6 +205,7 @@ hibr run invoice.pdf -l de,en         # best installed engine for the languages 
 hibr run scan.png -m surya -f md      # pick the engine and the output format
 hibr run photo.jpg --clean basic      # straighten a crooked scan and lift a faint one before reading
 hibr run book.pdf -f alto -o book.xml # also -f hocr (OCRmyPDF) and -f page (PAGE XML, one file per page)
+hibr fields invoice.pdf "invoice number" date total   # named fields as JSON; --full adds page, box and a check
 hibr batch ./scans -r -f md           # every image and PDF in a folder; skips files already done
 hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the provider's own response
 hibr compare scan.png -m surya,glm-ocr,paddle -l ja   # also: -l ar,en, -l hi, -l ru ...
@@ -244,6 +247,7 @@ settings:
 |---|---|
 | `read_document` | The text of an image or PDF, and every line with its pixel box on its page (and which engine `auto` chose, and why) |
 | `find_text` | Every line that contains a word, phrase or number, with its page and box: the agent can show you where it found it |
+| `extract_fields` | The fields it names (an invoice number, a date, a total), each with its page and box, and whether an OCR read found the same text |
 | `list_engines` | The engines ready on this computer and their languages |
 
 Pages stay on your computer: cloud engines are hidden from the agent unless you start it with `hibr mcp --allow-cloud`.
@@ -260,6 +264,7 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 | Endpoint | What it does |
 |---|---|
 | `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response; `clean=basic` straightens and lifts faint pages first; `cache=false` reads again; `format=hocr`, `alto` or `page` (one page) for the standard OCR formats |
+| `POST /api/fields` | Named fields as JSON: `fields=["date","total"]` → each value with its page, box and whether it was found on the page |
 | `POST /api/pdf` · `POST /api/export` | A searchable PDF, or hOCR, ALTO or PAGE XML, from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
 | `GET /api/cache` · `DELETE /api/cache` | The result cache: pages and size; empty it. `POST /api/ocr` takes `cache=false` to read again |
@@ -312,6 +317,22 @@ for page in result.pages:
         print(line.text, line.bbox, line.confidence, line.label)  # bbox: (x1, y1, x2, y2) in page pixels
 print(f"{result.seconds:.1f} s")
 ```
+
+**Named fields as JSON.** A vision model fills in the fields you name: GLM-OCR on your computer (`hibr pull glm-ocr`,
+about 1.4 GB) unless you name another. Each value is then looked up in a separate OCR read of the page.
+
+```python
+import hibr
+
+r = hibr.extract_fields("facture.pdf", ["Facture N°", "Date", "Total TTC", "IBAN"], langs="fr")
+print(r.values)                    # {'Facture N°': '2026-0418', 'Date': '14 décembre 2026', 'Total TTC': '267,48 €', 'IBAN': None}
+total = r.fields["Total TTC"]
+print(total.page, total.box, total.found)   # where it is; found is False when OCR did not see that text
+# engine="hf:<org>/<repo>", "server:<model>" or a cloud chat model such as "gemini" uses that model instead
+```
+
+The words printed on the document work best as field names. A field that is not in the document is `None`. Models can
+still pick the wrong text (another date, say), so check the values that matter.
 
 **Images in memory, one area again, and a searchable PDF.**
 
@@ -466,7 +487,6 @@ explains how to set up, run the tests and add an engine.
 | **Fresh benchmark** | Re-run the benchmark on the current version and add `lighton-ocr`, `glm-ocr`, `dots-ocr` and the other newer models, so `auto` can use them with evidence, and so the clean-up step below has numbers to beat. |
 | **Clean up the image before reading** | A first step is in (`--clean basic`: straighten tilted scans up to 15 degrees, lift faint pages). Next: measure it on new tilted, faint and photographed test pages for every engine, and try more methods, keeping what scores best. |
 | **Comparison pages** | One page per language and document type on the website, with every engine's results with and without clean-up, the Hibr version, the date and one command to reproduce it. |
-| **Fields as JSON** | Pull named fields (an ID number, a date, an invoice total) from a page into JSON, not just lines of text. |
 | **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
 | **Cloud cost tracking and a spending limit** | Pages, tokens and an estimated cost per provider, and an optional monthly limit, so there are no surprise bills. |
 | **Watch folder** | Drop files into a folder and Hibr reads them as they arrive. |
