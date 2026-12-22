@@ -413,14 +413,86 @@ def server_models(timeout: float = 4.0) -> dict:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.load(r)
         models = sorted({m.get("id") for m in data.get("data", []) if isinstance(m, dict) and m.get("id")})
-        return {"url": url, "source": source, "reachable": True, "models": models, "error": None, "key_set": bool(key)}
+        ollama = _ollama_base(url)
+        vision = {m: _ollama_vision(ollama, m) for m in models} if ollama else {}
+        return {"url": url, "source": source, "reachable": True, "models": models, "error": None, "key_set": bool(key),
+                "ollama": bool(ollama), "vision": {m: v for m, v in vision.items() if v is not None}}
     except urllib.error.HTTPError as e:
         why = f"the server answered {e.code}" + (" (it wants an API key: hibr key set server)" if e.code in (401, 403) else "")
     except (urllib.error.URLError, OSError) as e:
         why = f"no server answers at {url} ({getattr(e, 'reason', e)})"
     except ValueError:
         why = "the server's answer is not an OpenAI-compatible model list"
-    return {"url": url, "source": source, "reachable": False, "models": [], "error": why, "key_set": bool(key)}
+    return {"url": url, "source": source, "reachable": False, "models": [], "error": why, "key_set": bool(key),
+            "ollama": False, "vision": {}}
+
+
+# Ollama's own API (next to its OpenAI-compatible /v1): which models read images, and pulling one.
+# Docs: https://github.com/ollama/ollama/blob/main/docs/api.md (POST /api/show -> "capabilities"; POST /api/pull).
+_VISION_CACHE: dict[tuple[str, str], bool] = {}
+
+
+def _ollama_base(url: str) -> str | None:
+    """The Ollama address for a /v1 server URL, or None when the server is not Ollama (no /api/version)."""
+    base = url[:-3] if url.endswith("/v1") else url
+    try:
+        with urllib.request.urlopen(base + "/api/version", timeout=2) as r:
+            return base if "version" in json.load(r) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _ollama_vision(base: str, model: str) -> bool | None:
+    """True when Ollama says the model reads images ("vision" in its capabilities); None if it can't tell."""
+    if (base, model) in _VISION_CACHE:
+        return _VISION_CACHE[(base, model)]
+    req = urllib.request.Request(base + "/api/show", data=json.dumps({"model": model}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=4) as r:
+            caps = json.load(r).get("capabilities")
+    except (OSError, ValueError):
+        return None
+    if not isinstance(caps, list):
+        return None
+    _VISION_CACHE[(base, model)] = "vision" in caps
+    return _VISION_CACHE[(base, model)]
+
+
+# OCR-capable vision models in the Ollama library, suggested in the app (checked on ollama.com/library, Dec 2026).
+OLLAMA_SUGGESTIONS = [
+    {"model": "glm-ocr", "note": "OCR model, about 1.8 GB"},
+    {"model": "qwen3-vl:2b", "note": "small general vision model"},
+    {"model": "deepseek-ocr", "note": "OCR model, about 6.7 GB"},
+]
+
+
+def pull_server_model(model: str):
+    """Pull a model into the user's Ollama, yielding Ollama's progress events ({status, completed?, total?}).
+
+    Raises HibrError when the model server is not Ollama (other servers have no pull API)."""
+    from ..config import server_url
+    from ..errors import HibrError
+
+    model = model.strip()
+    if not model or any(c.isspace() for c in model):
+        raise HibrError("Give one model name, e.g. glm-ocr or qwen3-vl:8b")
+    url, _ = server_url()
+    base = _ollama_base(url)
+    if not base:
+        raise HibrError(f"No Ollama answers at {url}. Start Ollama, or pull the model with your server's "
+                                    "own tools (LM Studio and vLLM have no pull API).")
+    req = urllib.request.Request(base + "/api/pull", data=json.dumps({"model": model, "stream": True}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        for line in r:
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if event.get("error"):
+                raise HibrError(f"Ollama: {event['error']}")
+            yield {k: event[k] for k in ("status", "completed", "total") if k in event}
+    _VISION_CACHE.pop((base, model), None)
 
 
 class Groq(OpenAICompatible):

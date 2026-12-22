@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Hibr without OCR engines
-        run: pip install -e ".[dev,server,pdf]"
+        run: pip install -e ".[dev,server,pdf,mcp]"
       - name: Fast tests (engines and models are not installed in CI)
         run: pytest -q -m "not slow"
 

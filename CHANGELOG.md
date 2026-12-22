@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **hOCR, ALTO and PAGE XML.** `-f hocr | alto | page` in `hibr run` and `batch`, `format=` on `POST /api/ocr`,
+  `result.to_hocr()`, `to_alto()`, `to_page_xml(i)`: every line's box and confidence, for OCRmyPDF, Transkribus,
+  eScriptorium and archives. Word boxes are estimated from the line's box. ALTO and PAGE output is checked against
+  the official ALTO 4.4 and PAGE 2019 schemas.
+- **Automatic fallback.** With `auto`, a page the engine fails on is read by the next suitable installed engine;
+  the page's `fallback` field (and the CLI and app) say which engine stepped in and why. `fallback=True` /
+  `--fallback` for a named engine, `--no-fallback` to turn it off.
+- `scripts/make_compare_pages.py` writes the website's engine comparison pages from benchmark results (version, date,
+  machine, the test pages' source and the commands to reproduce each one).
+- **Clean pages up before reading: `--clean basic`.** Straightens a crooked scan (finds the tilt up to 15 degrees
+  from the text lines) and lifts faint, grey pages with auto-contrast; boxes are in the cleaned page.
+  `OCR(..., clean="basic")`, `clean=basic` on `POST /api/ocr`, `--clean` on run, batch and compare. Other packages can
+  add pipelines through the `hibr.clean` entry point group.
+- Benchmark: `scripts/bench_derive.py` makes tilted, faint and photographed copies of the test pages, and
+  `scripts/benchmark.py --clean basic` scores each engine on cleaned pages; the benchmark no longer uses the cache.
+- **Result cache.** A page read again with the same engine, model, languages, options and prompt comes back at
+  once, and cloud engines are not paid twice. Only results are kept (no images or file names), in HIBR_HOME/cache,
+  oldest first past 200 MB. `hibr cache` / `hibr cache clear`, `--no-cache` on run, batch and compare,
+  `OCR(..., cache=False)`, `HIBR_NO_CACHE=1`, `GET`/`DELETE /api/cache`. In the app: "From cache · read again" under
+  the result, and a Result cache panel in Settings.
+- **MCP server: `hibr mcp`.** AI assistants and agents read documents on your computer through Hibr, with the tools
+  `read_document` (text and every line's pixel box), `find_text` (the page and box of a word or number) and
+  `list_engines`. Cloud engines only with `--allow-cloud`; `--root` limits which folders it may read. New extra
+  `hibr[mcp]` (official MCP Python SDK v2, Python 3.11 or newer).
+- **Ollama models in the app.** Settings lists your model server's models and, with Ollama, marks which can read
+  images (Ollama's `/api/show` capabilities) and downloads a vision model for you, with progress and Stop, plus
+  suggestions (`glm-ocr`, `qwen3-vl:2b`, `deepseek-ocr`). Engine menus refresh when the window gets focus and leave out
+  text-only models. New `hibr server pull <model>`, `POST /api/server/pull` and `GET /api/server/suggestions`.
 - README: Future work ranked by impact, with new rows: a fresh benchmark, then image clean-up, then comparison pages per language and
   document type, and picking and pulling Ollama models in the app.
 - README and website: the engine count now says what it is, 17 local and 8 cloud (25 in all), instead of

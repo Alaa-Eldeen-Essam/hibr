@@ -433,6 +433,63 @@ def set_model_server(req: ServerUrl):
     return server_models()
 
 
+class ServerPull(BaseModel):
+    model: str
+
+
+@app.get("/api/server/suggestions")
+def server_suggestions():
+    """OCR-capable vision models in the Ollama library, for the app's "Get a model" list."""
+    from .engines.cloud import OLLAMA_SUGGESTIONS
+
+    return OLLAMA_SUGGESTIONS
+
+
+@app.post("/api/server/pull")
+def server_pull(req: ServerPull):
+    """Pull a model into the user's Ollama. Streams one JSON object per line: {status, completed?, total?}."""
+    from .engines.cloud import pull_server_model
+
+    events = pull_server_model(req.model)
+    try:
+        first = next(events)  # fail as a plain HTTP error (no Ollama, bad name) before streaming starts
+    except StopIteration:
+        first = {"status": "success"}
+    except Exception as e:
+        raise _http_error(e)
+
+    def stream():
+        try:
+            yield json.dumps(first) + "\n"
+            for event in events:
+                yield json.dumps(event) + "\n"
+        except Exception as e:
+            yield json.dumps({"status": "error", "error": str(e)}) + "\n"
+        finally:
+            events.close()  # the app cancelled: stop reading from Ollama
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+# ---------------------------------------------------------------- result cache
+
+
+@app.get("/api/cache")
+def cache_stats():
+    """How many pages are cached and how much space they use."""
+    from . import cache
+
+    return cache.stats()
+
+
+@app.delete("/api/cache")
+def cache_clear():
+    """Delete every cached result."""
+    from . import cache
+
+    return {"removed": cache.clear()}
+
+
 # ---------------------------------------------------------------- cloud keys
 
 
@@ -485,20 +542,29 @@ async def ocr(file: UploadFile = File(...),
               device: str = Form("auto"),
               raw: bool = Form(False),
               region: Optional[str] = Form(None),
-              prompt: Optional[str] = Form(None)):
+              prompt: Optional[str] = Form(None),
+              cache: bool = Form(True),
+              clean: Optional[str] = Form(None)):
     """OCR an image or PDF. format: json (text + markdown + lines with boxes) | text | md | pdf (searchable).
     raw: also return each provider's own response in pages[].raw (cloud and server engines).
     region: "x1,y1,x2,y2" in page pixels (as in the boxes) to re-read one area of one page (pages=N).
     prompt: for engines that read with a prompt, use this one for this request (else the saved one, else the
-    default; see /api/prompts)."""
+    default; see /api/prompts).
+    cache: false reads again even when this page was read before with the same engine and settings.
+    clean: clean each page up first ("basic": straighten and contrast); boxes are then in the cleaned page."""
     data = await _upload_bytes(file)
     try:
         images = load_pages(data, _pages(pages))
+        if clean:  # clean here, so a searchable PDF and a region re-read use the same cleaned pages as the boxes
+            from .preprocess import get as pipeline
+
+            images = [pipeline(clean)(im) for im in images]
         reader, lock = _engine(engine, langs, device)
         with lock:
             reader.refine_numbers, reader.fix_digits, reader.layout = refine_numbers, fix_digits, layout
             reader.keep_raw = raw
             reader._prompt = prompt or None
+            reader.cache = cache
             if region:
                 box = [float(v) for v in region.split(",")]
                 if len(box) != 4 or len(images) != 1:
@@ -522,8 +588,15 @@ async def ocr(file: UploadFile = File(...),
         return Response(result.text, media_type="text/plain; charset=utf-8")
     if format == "md":
         return Response(result.to_markdown(), media_type="text/markdown; charset=utf-8")
+    if format in ("hocr", "alto"):
+        body = result.to_hocr() if format == "hocr" else result.to_alto()
+        return Response(body, media_type="text/html; charset=utf-8" if format == "hocr" else "application/xml")
+    if format == "page":
+        if len(result.pages) != 1:
+            raise HTTPException(422, "PAGE XML holds one page: ask for one with pages=N")
+        return Response(result.to_page_xml(0, file.filename or "page.png"), media_type="application/xml")
     if format != "json":
-        raise HTTPException(422, "format must be json, text, md or pdf")
+        raise HTTPException(422, "format must be json, text, md, pdf, hocr, alto or page")
     return {**result.to_dict(), "text": result.text, "markdown": result.to_markdown(), "seconds": result.seconds,
             "auto_reason": reader.auto_reason}
 

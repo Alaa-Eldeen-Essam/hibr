@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -276,11 +277,41 @@ def _parse_pages(pages: Optional[str]):
     return out
 
 
+def _no_cache(on: bool) -> None:
+    if on:
+        os.environ["HIBR_NO_CACHE"] = "1"
+
+
+cache_app = typer.Typer(help="The result cache: pages read again with the same engine and settings come back at once.",
+                        no_args_is_help=False, invoke_without_command=True)
+app.add_typer(cache_app, name="cache")
+
+
+@cache_app.callback()
+def cache_cmd(ctx: typer.Context):
+    """How many results are cached and how much space they use."""
+    if ctx.invoked_subcommand:
+        return
+    from . import cache
+
+    st = cache.stats()
+    console.print(f"{st['entries']} cached page(s), {st['bytes'] / 1e6:.1f} MB in {st['folder']}"
+                  + ("" if st["enabled"] else "  [yellow](off: HIBR_NO_CACHE is set)[/]"))
+
+
+@cache_app.command("clear")
+def cache_clear_cmd():
+    """Delete every cached result (your files and models are not touched)."""
+    from . import cache
+
+    console.print(f"[green]✓[/] removed {cache.clear()} cached page(s)")
+
+
 @app.command()
 def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         model: str = typer.Option("auto", "--model", "-m", help="Engine, e.g. surya, nuqta:4b, paddle"),
         lang: str = typer.Option("en", "--lang", "-l", help="Languages, e.g. ar,en"),
-        fmt: str = typer.Option("text", "--format", "-f", help="text | md | json | pdf (searchable, needs -o)"),
+        fmt: str = typer.Option("text", "--format", "-f", help="text | md | json | pdf (searchable, needs -o) | hocr | alto | page (PAGE XML)"),
         out: Optional[Path] = typer.Option(None, "--out", "-o", help="Write to a file instead of the screen"),
         pages: Optional[str] = typer.Option(None, "--pages", "-p", help="PDF pages, e.g. 1-3,5"),
         refine_numbers: bool = typer.Option(False, "--refine-numbers", help="Re-read lines with numbers (slower)"),
@@ -288,22 +319,27 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         device: str = typer.Option("auto", "--device", help="auto | cpu | cuda"),
         raw: bool = typer.Option(False, "--raw", help="With -f json: keep each provider's own response"),
         prompt: Optional[str] = typer.Option(None, "--prompt", help="For models that read with a prompt: use this "
-                                             "one for this run (see: hibr prompt <engine>)")):
+                                             "one for this run (see: hibr prompt <engine>)"),
+        no_cache: bool = typer.Option(False, "--no-cache", help="Read again even if this page was read before with the same settings"),
+        clean: Optional[str] = typer.Option(None, "--clean", help="Clean pages up first: basic (straighten and contrast)"),
+        fallback: Optional[bool] = typer.Option(None, "--fallback/--no-fallback", help="If the engine fails on a page, read it with the next suitable one (default: on for auto)")):
     """OCR an image or PDF."""
+    _no_cache(no_cache)
     from .errors import HibrError
     from .ocr import OCR
 
     if fmt == "pdf" and not out:
         _fail("--format pdf needs --out file.pdf")
     try:
-        ocr = _ocr(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device, keep_raw=raw,
+        ocr = _ocr(model, langs=lang, refine_numbers=refine_numbers, layout=layout, device=device, keep_raw=raw, clean=clean,
+                   fallback=fallback,
                    prompt=prompt)
         if ocr.auto_reason:
             err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
         with err.status(f"Reading with {ocr.name} ..."):
             from .inputs import load_pages
 
-            images = load_pages(file, _parse_pages(pages))
+            images = _cleaned(load_pages(file, _parse_pages(pages)), _take_clean(ocr))
             result = ocr.read_images(images)
     except HibrError as e:
         _fail(str(e))
@@ -322,9 +358,17 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
             _fail(str(e))
         err.print(f"[green]✓[/] {out}  [dim]{ocr.name} · {len(result.pages)} page(s) · {result.seconds:.1f}s[/]")
         return
-    text = {"text": result.text, "md": result.to_markdown(), "json": result.to_json(indent=2)}.get(fmt)
+    if fmt == "page" and len(result.pages) > 1:
+        if not out:
+            _fail("PAGE XML holds one page: give -o page.xml (one file per page) or --pages N")
+        for p in result.pages:
+            target = out.with_name(f"{out.stem}.p{p.index + 1}{out.suffix or '.xml'}")
+            target.write_text(result.to_page_xml(p.index, file.name), encoding="utf-8")
+            err.print(f"[green]✓[/] {target}")
+        return
+    text = _render(result, fmt, file.name)
     if text is None:
-        _fail("--format must be text, md or json")
+        _fail("--format must be text, md, json, pdf, hocr, alto or page")
     if out:
         out.write_text(text, encoding="utf-8")
         err.print(f"[green]✓[/] {out}")
@@ -332,9 +376,41 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         sys.stdout.write(text if text.endswith("\n") else text + "\n")
         sys.stdout.flush()
     err.print(f"[dim]{ocr.name} · {len(result.pages)} page(s) · {result.seconds:.1f}s[/]")
+    _fallback_note(result)
 
 
-OUT_SUFFIX = {"md": ".md", "text": ".txt", "json": ".json", "pdf": ".ocr.pdf"}
+def _take_clean(ocr):
+    """Clean the pages in the CLI instead of inside OCR, so a searchable PDF puts the boxes on the same (cleaned)
+    pages they were found on. Returns the pipeline, or None."""
+    if not getattr(ocr, "clean", None):
+        return None
+    from .preprocess import get as pipeline
+
+    clean, ocr.clean = pipeline(ocr.clean), None
+    return clean
+
+
+def _cleaned(images: list, clean) -> list:
+    return [clean(im) for im in images] if clean else images
+
+
+def _fallback_note(result) -> None:
+    for p in result.pages:
+        if p.fallback:
+            err.print(f"[yellow]page {p.index + 1}:[/] read by {p.fallback}")
+
+
+OUT_SUFFIX = {"md": ".md", "text": ".txt", "json": ".json", "pdf": ".ocr.pdf", "hocr": ".hocr", "alto": ".alto.xml",
+              "page": ".page.xml"}
+
+
+def _render(result, fmt: str, name: str) -> str | None:
+    """The result as text in one of the text formats (pdf is written separately)."""
+    if fmt == "page":
+        return result.to_page_xml(0, name)
+    make = {"text": lambda: result.text, "md": result.to_markdown, "json": lambda: result.to_json(indent=2),
+            "hocr": result.to_hocr, "alto": result.to_alto}.get(fmt)
+    return make() if make else None
 INPUTS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 
 
@@ -343,12 +419,16 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
           out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output folder (default: <folder>/hibr-out)"),
           model: str = typer.Option("auto", "--model", "-m", help="Engine, e.g. surya, nuqta, gemini"),
           lang: str = typer.Option("en", "--lang", "-l", help="Languages, e.g. ar,en"),
-          fmt: str = typer.Option("md", "--format", "-f", help="md | text | json | pdf (searchable)"),
+          fmt: str = typer.Option("md", "--format", "-f", help="md | text | json | pdf (searchable) | hocr | alto | page"),
           recursive: bool = typer.Option(False, "--recursive", "-r", help="Include sub-folders"),
           overwrite: bool = typer.Option(False, "--overwrite", help="Read files again even if their output exists"),
           layout: bool = typer.Option(False, "--layout", help="Label lines and fix reading order (needs paddle-layout)"),
-          device: str = typer.Option("auto", "--device", help="auto | cpu | cuda")):
+          device: str = typer.Option("auto", "--device", help="auto | cpu | cuda"),
+          no_cache: bool = typer.Option(False, "--no-cache", help="Read again even if this page was read before with the same settings"),
+        clean: Optional[str] = typer.Option(None, "--clean", help="Clean pages up first: basic (straighten and contrast)"),
+        fallback: Optional[bool] = typer.Option(None, "--fallback/--no-fallback", help="If the engine fails on a page, read it with the next suitable one (default: on for auto)")):
     """OCR every image and PDF in a folder. Outputs mirror the folder; files already done are skipped."""
+    _no_cache(no_cache)
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
 
     from .errors import HibrError
@@ -363,13 +443,14 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
     if not files:
         _fail(f"No images or PDFs in {folder}")
     try:
-        ocr = _ocr(model, langs=lang, layout=layout, device=device)
+        ocr = _ocr(model, langs=lang, layout=layout, device=device, clean=clean, fallback=fallback)
     except HibrError as e:
         _fail(str(e))
     if ocr.auto_reason:
         err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
     done = skipped = 0
     failed: list[tuple[Path, str]] = []
+    clean = _take_clean(ocr)
     with Progress(TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), TimeRemainingColumn(),
                   console=err) as bar:
         task = bar.add_task(f"Reading with {ocr.name}", total=len(files))
@@ -380,16 +461,22 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
                 bar.advance(task)
                 continue
             try:
-                images = load_pages(f)
+                images = _cleaned(load_pages(f), clean)
                 result = ocr.read_images(images)
+                if any(p.fallback for p in result.pages):
+                    bar.console.print(f"[yellow]{f.relative_to(folder)}:[/] " + "; ".join(
+                        f"page {p.index + 1} read by {p.fallback}" for p in result.pages if p.fallback))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if fmt == "pdf":
                     from .pdf import searchable_pdf
 
                     target.write_bytes(searchable_pdf(result, images))
+                elif fmt == "page" and len(result.pages) > 1:
+                    for p in result.pages:
+                        target.with_name(f"{f.stem}.p{p.index + 1}.page.xml").write_text(
+                            result.to_page_xml(p.index, f.name), encoding="utf-8")
                 else:
-                    text = {"md": result.to_markdown(), "text": result.text, "json": result.to_json(indent=2)}[fmt]
-                    target.write_text(text, encoding="utf-8")
+                    target.write_text(_render(result, fmt, f.name), encoding="utf-8")
                 done += 1
             except Exception as e:  # one bad file must not stop the batch
                 failed.append((f, f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"))
@@ -405,8 +492,11 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
 def compare(file: Path = typer.Argument(..., exists=True),
             models: str = typer.Option(..., "--models", "-m", help="Comma-separated, e.g. surya,nuqta,tesseract"),
             lang: str = typer.Option("en", "--lang", "-l"),
-            pages: Optional[str] = typer.Option("1", "--pages", "-p")):
+            pages: Optional[str] = typer.Option("1", "--pages", "-p"),
+            no_cache: bool = typer.Option(False, "--no-cache", help="Read again even if this page was read before with the same settings"),
+        clean: Optional[str] = typer.Option(None, "--clean", help="Clean pages up first: basic (straighten and contrast)")):
     """Run several engines on the same file and show the results side by side."""
+    _no_cache(no_cache)
     from .errors import HibrError
     from .ocr import OCR
 
@@ -414,7 +504,7 @@ def compare(file: Path = typer.Argument(..., exists=True),
     for name in [m.strip() for m in models.split(",") if m.strip()]:
         try:
             with err.status(f"{name} ..."):
-                r = OCR(name, langs=lang).read(file, _parse_pages(pages))
+                r = OCR(name, langs=lang, clean=clean).read(file, _parse_pages(pages))
             t.add_row(f"[cyan]{name}[/]", f"{r.seconds:.1f}", r.text)
         except Exception as e:
             t.add_row(f"[cyan]{name}[/]", "-", f"[red]{e}[/]")
@@ -488,9 +578,32 @@ def server_models_cmd():
     if not info["reachable"]:
         _fail(f"{info['error']}. Start the server, or set its address: hibr server url <address>")
     for m in info["models"]:
-        console.print(f"server:{m}", markup=False)
+        reads = info.get("vision", {}).get(m)
+        note = "" if reads is None else ("  (reads images)" if reads else "  (text only: can't read a page)")
+        console.print(f"server:{m}{note}", markup=False)
     if not info["models"]:
-        err.print("[dim]The server has no models yet (Ollama: ollama pull qwen3-vl:8b).[/]")
+        err.print("[dim]The server has no models yet. Ollama: hibr server pull glm-ocr[/]")
+
+
+@server_app.command("pull")
+def server_pull_cmd(model: str = typer.Argument(..., help="An Ollama model, e.g. glm-ocr, qwen3-vl:8b, deepseek-ocr")):
+    """Download a vision model into your Ollama (Ollama shows its size as the download starts)."""
+    from .engines.cloud import pull_server_model
+    from .errors import HibrError
+
+    last = ""
+    try:
+        for e in pull_server_model(model):
+            total, done = e.get("total"), e.get("completed")
+            line = e.get("status", "")
+            if total:
+                line += f"  {(done or 0) / 1e6:,.0f} / {total / 1e6:,.0f} MB"
+            if line != last:
+                err.print(line, markup=False)
+                last = line
+    except HibrError as e:
+        _fail(str(e))
+    console.print(f"[green]✓[/] read with it: hibr run scan.png -m server:{model}")
 
 
 @key_app.command("list")
@@ -525,6 +638,22 @@ def key_rm(provider: str):
     from . import keys
 
     console.print("[green]✓[/] removed" if keys.remove(provider) else f"No saved key for {provider}")
+
+
+@app.command()
+def mcp(allow_cloud: bool = typer.Option(False, "--allow-cloud", help="Let the agent use cloud engines (they upload the page)"),
+        root: Optional[list[Path]] = typer.Option(None, "--root", help="Only read files inside this folder (repeatable)")):
+    """Run Hibr as an MCP server (stdio) so AI assistants and agents can read documents on this computer.
+
+    Add it to your MCP client as the command `hibr mcp`. Tools: read_document, find_text, list_engines."""
+    from .errors import HibrError
+    from .mcp_server import build
+
+    try:
+        server = build(allow_cloud=allow_cloud, roots=root)
+    except HibrError as e:
+        _fail(str(e))
+    server.run()  # stdio: the protocol owns stdout from here
 
 
 @app.command()

@@ -75,6 +75,7 @@ cloud engines (with your key) and your own model server. Add an engine's extra l
 |---|---|
 | `server` | The local API (`hibr serve`). **Needed for the desktop app.** |
 | `pdf` | Save results as a searchable PDF. |
+| `mcp` | The MCP server (`hibr mcp`) for AI assistants and agents. Needs Python 3.11 or newer. |
 | `surya`, `paddle`, `easyocr`, `rapidocr`, `doctr` | That engine's Python library. `paddle`, `easyocr`, `doctr` and `surya` bring PyTorch or PaddlePaddle, which are large downloads. |
 | `tesseract` | The Python link to Tesseract. Tesseract itself is a separate program: [Windows installer](https://github.com/UB-Mannheim/tesseract/wiki), `brew install tesseract`, or `sudo apt install tesseract-ocr`. |
 | `claude` | The Anthropic library for the `claude` cloud engine (the other cloud engines need no extra). |
@@ -137,9 +138,10 @@ tables, and right-to-left lines stay right to left.
 - **Models:** each card shows the languages a model reads, whether it returns boxes or plain text, what hardware it
   wants and its licence. Models with one pack per language (Paddle, EasyOCR, Tesseract) have a searchable language
   list. See the download plan, pull and delete models. **Read** warns when the chosen engine can't read a chosen
-  language. **Settings:** links to the user guide and the local API docs, models folder, engine path, cloud keys,
+  language. **Settings:** links to the user guide and the local API docs, the result cache, models folder, engine path, cloud keys,
   and your own model server (Ollama, LM Studio, vLLM): enter its address, test it, and its models appear in every
-  engine menu as `server:<model>`. Cloud engines ask before the first page leaves your computer.
+  engine menu as `server:<model>`. With Ollama, Settings marks which models can read images and downloads a vision
+  model for you (with progress and a Stop button); the menus pick up new models when you come back to the window. Cloud engines ask before the first page leaves your computer.
 
 | Compare engines on the same page | Pull and manage models | Light theme |
 |---|---|---|
@@ -197,15 +199,20 @@ hibr pull tesseract:de+fr             # one pack per language for paddle, easyoc
 hibr list                             # installed models
 hibr run invoice.pdf -l de,en         # best installed engine for the languages (and says why it chose it)
 hibr run scan.png -m surya -f md      # pick the engine and the output format
+hibr run photo.jpg --clean basic      # straighten a crooked scan and lift a faint one before reading
+hibr run book.pdf -f alto -o book.xml # also -f hocr (OCRmyPDF) and -f page (PAGE XML, one file per page)
 hibr batch ./scans -r -f md           # every image and PDF in a folder; skips files already done
 hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the provider's own response
 hibr compare scan.png -m surya,glm-ocr,paddle -l ja   # also: -l ar,en, -l hi, -l ru ...
 hibr engines                          # every engine, installed or not, with its licence
 hibr key set gemini                   # a cloud key, typed without echo (also: hibr key list, hibr key rm)
 hibr server url http://localhost:1234/v1   # your own model server (LM Studio here; Ollama is the default)
-hibr server models                    # its models; read with one: hibr run scan.png -m server:<model>
+hibr server models                    # its models (Ollama: which read images); then -m server:<model>
+hibr server pull glm-ocr              # download a vision model into your Ollama
 hibr serve                            # the REST API below
+hibr mcp                              # the MCP server for AI assistants and agents (see below)
 hibr rm glm-ocr
+hibr cache                            # pages read again come back at once; hibr cache clear empties it
 hibr cloud models openrouter          # a cloud provider's models (from its own list); * marks the one in use
 hibr cloud use openrouter x-ai/grok-4.7   # use it from now on (also in the app); 'default' goes back
 hibr prompt deepseek-ocr               # the prompt a model reads with; hibr prompt <engine> "…" saves your own,
@@ -221,6 +228,25 @@ cache) instead of downloading them again.
 recommended model, why, its download size and what else it needs, and asks before downloading; then it reads the
 file. Without a terminal to ask in, it prints the `hibr pull` commands instead.
 
+## MCP server (AI assistants and agents)
+
+`hibr mcp` lets an AI assistant or agent (Claude Desktop, Claude Code, Cursor, VS Code and any other MCP client) read
+documents on your computer through Hibr. Install it with `pip install "hibr[mcp]"`, then add it to your client's MCP
+settings:
+
+```json
+{ "mcpServers": { "hibr": { "command": "hibr", "args": ["mcp"] } } }
+```
+
+| Tool | What the agent gets |
+|---|---|
+| `read_document` | The text of an image or PDF, and every line with its pixel box on its page (and which engine `auto` chose, and why) |
+| `find_text` | Every line that contains a word, phrase or number, with its page and box: the agent can show you where it found it |
+| `list_engines` | The engines ready on this computer and their languages |
+
+Pages stay on your computer: cloud engines are hidden from the agent unless you start it with `hibr mcp --allow-cloud`.
+`--root <folder>` (repeatable) limits which files it may read. Engines stay loaded between calls.
+
 ## REST API
 
 ```bash
@@ -231,10 +257,12 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response |
+| `POST /api/ocr` | OCR an image or PDF → JSON (text, Markdown, lines with boxes), `text`, `md`, or a **searchable PDF**. `region=x1,y1,x2,y2` with `pages=N` re-reads one area; `raw=true` adds each cloud provider's own response; `clean=basic` straightens and lifts faint pages first; `cache=false` reads again; `format=hocr`, `alto` or `page` (one page) for the standard OCR formats |
 | `POST /api/pdf` | A searchable PDF from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
+| `GET /api/cache` · `DELETE /api/cache` | The result cache: pages and size; empty it. `POST /api/ocr` takes `cache=false` to read again |
 | `GET /api/server` · `PUT /api/server` | Your own model server for the `server` engine: its address, whether it answers, its models |
+| `POST /api/server/pull` · `GET /api/server/suggestions` | Download a vision model into your Ollama (streams progress, one JSON object per line); OCR models to suggest |
 | `GET /api/models` · `GET /api/catalog` · `GET /api/engines` | What is installed and what can be pulled |
 | `GET`/`PUT /api/cloud-models?provider=…` | A cloud provider's models (its own list) and the one in use; `PUT {"model": "…"}` chooses one, `null` resets |
 | `GET`/`PUT /api/prompts?engine=…` | The prompt an engine reads with (default, saved); `PUT {"prompt": "…"}` saves your own, `null` resets. `/api/ocr` also takes `prompt` for one request |
@@ -262,6 +290,7 @@ result = OCR("auto", langs="fr,en").read("invoice.pdf")
 print(result.text)           # plain text
 print(result.to_markdown())  # Markdown (tables stay tables)
 print(result.to_json())      # every line with its box, confidence and label
+print(result.to_alto())      # also to_hocr() and to_page_xml(page_index): standard OCR formats with every box
 ```
 
 **Pick the engine, the pages and how to read.**
@@ -270,6 +299,11 @@ print(result.to_json())      # every line with its box, confidence and label
 ocr = OCR("tesseract", langs="de,en", layout=True, refine_numbers=True)  # layout needs `hibr pull paddle-layout`
 result = ocr.read("report.pdf", pages=[0, 1])   # first two pages (counted from 0)
 print(ocr.name, ocr.auto_reason)                 # auto_reason says why "auto" chose an engine (None if you named it)
+# A page read again with the same engine and settings comes from the result cache (page.cached is True);
+# OCR(..., cache=False), HIBR_NO_CACHE=1 or `hibr run --no-cache` read it again.
+# OCR(..., clean="basic") straightens and lifts the contrast of each page first; boxes are then in the cleaned page.
+# With "auto", a page the engine fails on is read by the next suitable installed engine (page.fallback says which);
+# OCR(..., fallback=True) does the same for a named engine, fallback=False turns it off (CLI: --fallback/--no-fallback).
 
 for page in result.pages:
     for line in page.lines:
@@ -428,17 +462,12 @@ explains how to set up, run the tests and add an engine.
 | What | Why |
 |---|---|
 | **Fresh benchmark** | Re-run the benchmark on the current version and add `lighton-ocr`, `glm-ocr`, `dots-ocr` and the other newer models, so `auto` can use them with evidence, and so the clean-up step below has numbers to beat. |
-| **Clean up the image before reading** | Straighten and rotate tilted scans and fix faint or low-contrast pages before every engine reads them, trying several methods and keeping what scores best. Tested on new sets of phone photos and tilted scans. |
+| **Clean up the image before reading** | A first step is in (`--clean basic`: straighten tilted scans up to 15 degrees, lift faint pages). Next: measure it on new tilted, faint and photographed test pages for every engine, offer it in the app, and try more methods, keeping what scores best. |
 | **Comparison pages** | One page per language and document type on the website, with every engine's results with and without clean-up, the Hibr version, the date and one command to reproduce it. |
-| **Pick and pull Ollama models in the app** | Today the app lists your Ollama models only if Ollama was already running when Hibr started, and has no way to choose or download one from inside Hibr. Add a model picker for your model server that refreshes, shows which models can read images, and pulls a vision model for you. |
-| **MCP server** | AI assistants and agents can read documents through Hibr, on your computer. |
 | **Fields as JSON** | Pull named fields (an ID number, a date, an invoice total) from a page into JSON, not just lines of text. |
-| **Result cache** | Reading the same file with the same engine and languages again comes back instantly, and cloud reads are not paid twice. |
-| **Automatic fallback** | If an engine fails on a page, the next suitable one reads it instead. |
 | **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
 | **Cloud cost tracking and a spending limit** | Pages, tokens and an estimated cost per provider, and an optional monthly limit, so there are no surprise bills. |
 | **Watch folder** | Drop files into a folder and Hibr reads them as they arrive. |
-| **hOCR, ALTO and PAGE XML export** | The standard OCR formats that libraries, archives and tools such as OCRmyPDF and Transkribus read, with every line's box. |
 | **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
 | **Usage panel in the app** | Pages read per engine, cloud spending and cache hits at a glance. |
 | **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |

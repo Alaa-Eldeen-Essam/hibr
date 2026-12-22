@@ -100,8 +100,10 @@ def folder(path: Path, limit: int):
 
 
 AR = ["surya", "nuqta", "paddle", "easyocr", "tesseract", "gemini"]
-EN = ["surya", "paddle", "paddle:server", "easyocr", "tesseract", "rapidocr", "doctr", "gemini"]
+EN = ["surya", "paddle", "paddle:server", "easyocr", "tesseract", "rapidocr", "doctr",
+      "glm-ocr", "lighton-ocr", "minicpm-ocr", "typhoon-ocr", "gemini"]
 OTHER = ["surya", "paddle", "easyocr", "tesseract", "gemini"]
+RU = OTHER[:-1] + ["glm-ocr", "gemini"]  # glm-ocr reads Russian; no local OCR vision model here lists Hindi
 SETS = {
     "hindawi": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "text", n), what="Arabic book pages", engines=AR),
     "patsocr": dict(lang="ar", kind="ar", load=lambda p, n: kitab(p, "answer", n), what="Arabic printed lines", engines=AR),
@@ -109,19 +111,32 @@ SETS = {
     "khatt": dict(lang="ar", kind="ar", load=folder, what="Arabic handwriting lines", engines=AR),
     "funsd": dict(lang="en", kind="en", load=funsd, what="English scanned forms", engines=EN),
     "iam": dict(lang="en", kind="line", load=folder, what="English handwriting lines",
-                engines=["surya", "paddle", "easyocr", "tesseract", "rapidocr", "doctr", "gemini"]),
+                engines=["surya", "paddle", "easyocr", "tesseract", "rapidocr", "doctr",
+                         "glm-ocr", "lighton-ocr", "minicpm-ocr", "typhoon-ocr", "gemini"]),
     "hindi": dict(lang="hi", kind="line", load=folder, what="Hindi printed lines (Devanagari)", engines=OTHER),
-    "ru_printed": dict(lang="ru", kind="line", load=folder, what="Russian printed lines (Cyrillic), a synthetic stress test: mixed fonts, letter-spacing, distorted words", engines=OTHER),
-    "ru_hand": dict(lang="ru", kind="line", load=folder, what="Russian handwritten words (Cyrillic)", engines=OTHER),
+    "ru_printed": dict(lang="ru", kind="line", load=folder, what="Russian printed lines (Cyrillic), a synthetic stress test: mixed fonts, letter-spacing, distorted words", engines=RU),
+    "ru_hand": dict(lang="ru", kind="line", load=folder, what="Russian handwritten words (Cyrillic)", engines=RU),
     "xfund_zh": dict(lang="zh", kind="chars", load=folder, what="Chinese scanned forms",
-                     engines=["surya", "paddle", "paddle:server", "easyocr", "tesseract", "rapidocr", "gemini"]),
+                     engines=["surya", "paddle", "paddle:server", "easyocr", "tesseract", "rapidocr",
+                              "glm-ocr", "lighton-ocr", "minicpm-ocr", "gemini"]),
     "xfund_ja": dict(lang="ja", kind="chars", load=folder, what="Japanese scanned forms",
-                     engines=["surya", "paddle", "paddle:server", "easyocr", "tesseract", "gemini"]),
+                     engines=["surya", "paddle", "paddle:server", "easyocr", "tesseract",
+                              "glm-ocr", "lighton-ocr", "gemini"]),
 }
+# Harder copies of the pages above (scripts/bench_derive.py): what cleaning a page up first (--clean) changes.
+HARD = {
+    "funsd_tilt": dict(SETS["funsd"], load=folder, what="English scanned forms, tilted 2-10 degrees"),
+    "funsd_faint": dict(SETS["funsd"], load=folder, what="English scanned forms, faint and noisy"),
+    "funsd_photo": dict(SETS["funsd"], load=folder, what="English scanned forms, photographed (perspective, uneven light)"),
+    "hindawi_tilt": dict(SETS["hindawi"], load=folder, what="Arabic book pages, tilted 2-10 degrees"),
+    "xfund_zh_tilt": dict(SETS["xfund_zh"], load=folder, what="Chinese scanned forms, tilted 2-10 degrees"),
+}
+SETS.update(HARD)
+PAGE_SETS = {"hindawi", "funsd", "xfund_zh", "xfund_ja", *HARD}
 CLOUD_LIMIT = 30
 
 
-def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None):
+def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None, clean: str | None = None):
     results = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
     for name, spec in SETS.items():
         if not (data / name).exists():
@@ -133,11 +148,11 @@ def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None):
             items = all_items[:CLOUD_LIMIT] if cloud else all_items
             if only and engine not in only:
                 continue
-            key = f"{name}/{engine}"
+            key = f"{name}/{engine}" + (f"+{clean}" if clean else "")
             if key in results:
                 continue
             try:
-                ocr = OCR(engine, langs=spec["lang"])
+                ocr = OCR(engine, langs=spec["lang"], cache=False, clean=clean)  # the engine, not the cache
                 ocr.read_images([items[0][0]])  # warm-up: load models before timing
             except Exception as e:  # an engine that cannot start is reported, the run goes on
                 results[key] = {"error": f"{type(e).__name__}: {str(e).splitlines()[0][:80] if str(e) else ''}"}
@@ -252,9 +267,10 @@ if __name__ == "__main__":
     ap.add_argument("--pages", type=int, default=50, help="pages per page-level set (hindawi, funsd, xfund_*)")
     ap.add_argument("--lines", type=int, default=100, help="lines per line-level set")
     ap.add_argument("--engines", nargs="*")
+    ap.add_argument("--clean", help="clean pages up first (e.g. basic); results are stored as <set>/<engine>+<clean>")
     a = ap.parse_args()
-    limit = {n: (a.pages if n in ("hindawi", "funsd", "xfund_zh", "xfund_ja") else a.lines) for n in SETS}
+    limit = {n: (a.pages if n in PAGE_SETS else a.lines) for n in SETS}
     limit["ru_printed"] = min(limit["ru_printed"], 50)
-    res = run(a.data, a.out, limit, a.engines)
+    res = run(a.data, a.out, limit, a.engines, a.clean)
     a.report.write_text(report(res, limit), encoding="utf-8")
     print("wrote", a.report)

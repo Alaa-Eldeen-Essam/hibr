@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, inTauri, native, openLink, type KeyStatus, type UpdateInfo, type ModelServer } from "../api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, ApiError, inTauri, native, openLink, type KeyStatus, type UpdateInfo, type ModelServer, type ServerSuggestion, type CacheStats } from "../api";
 import type { Ctx, Settings as S } from "../App";
 import { CloudModelPicker } from "../components/CloudModelPicker";
 
@@ -28,6 +28,36 @@ export function Settings({ ctx }: { ctx: Ctx }) {
     } catch (e) { ctx.toast((e as ApiError).message); } finally { setSrvBusy(false); }
   }
   const serverKey = keys.find((k) => k.provider === "server");
+  const [cacheInfo, setCacheInfo] = useState<CacheStats | null>(null);
+  useEffect(() => { if (ctx.server === "ok") api.cacheStats().then(setCacheInfo).catch(() => {}); }, [ctx.server]);
+
+  // Get a vision model into Ollama from here (POST /api/server/pull), with progress and cancel.
+  const [suggest, setSuggest] = useState<ServerSuggestion[]>([]);
+  const [pullName, setPullName] = useState("");
+  const [pulling, setPulling] = useState<{ model: string; status: string; done: number; total: number } | null>(null);
+  const pullAbort = useRef<AbortController | null>(null);
+  useEffect(() => { if (srv?.ollama && !suggest.length) api.serverSuggestions().then(setSuggest).catch(() => {}); }, [srv?.ollama]);
+  async function pullModel(model: string) {
+    const ctl = new AbortController();
+    pullAbort.current = ctl;
+    setPulling({ model, status: "starting", done: 0, total: 0 });
+    let failed: string | null = null;
+    try {
+      await api.serverPull(model, (e) => {
+        if (e.status === "error") failed = e.error ?? "download failed";
+        else setPulling((p) => p && { ...p, status: e.status, done: e.completed ?? p.done, total: e.total ?? p.total });
+      }, ctl.signal);
+      if (failed) ctx.toast(failed);
+      else { ctx.toast(`${model} is ready: pick server:${model} in any engine menu`); setPullName(""); }
+    } catch (e) {
+      if (!ctl.signal.aborted) ctx.toast((e as ApiError).message);
+      else ctx.toast("Download stopped");
+    } finally {
+      setPulling(null); pullAbort.current = null;
+      loadServer(); ctx.refresh();
+    }
+  }
+  const mb = (n: number) => `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 0 })} MB`;
 
   async function saveKey(provider: string) {
     try {
@@ -81,6 +111,22 @@ export function Settings({ ctx }: { ctx: Ctx }) {
           </div>
 
           <div className="panel">
+            <h2>Result cache</h2>
+            <span className="hint">
+              A page read again with the same engine and settings comes back at once, and cloud engines are not paid
+              twice. Only the results are kept (no images, no file names), in the models folder; the oldest go first
+              past 200 MB.
+            </span>
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <span className="grow">{cacheInfo ? <>{cacheInfo.entries.toLocaleString()} page(s) · {(cacheInfo.bytes / 1e6).toFixed(1)} MB
+                {!cacheInfo.enabled && <> · off (HIBR_NO_CACHE is set)</>}</> : "…"}</span>
+              <button className="btn" disabled={!cacheInfo?.entries} onClick={async () => {
+                const r = await api.clearCache(); ctx.toast(`Removed ${r.removed} cached page(s)`); setCacheInfo(await api.cacheStats());
+              }}>Clear cache</button>
+            </div>
+          </div>
+
+          <div className="panel">
             <h2>Your own model server (optional)</h2>
             <span className="hint">
               Read pages with a vision model you run yourself in Ollama, LM Studio, vLLM or llama.cpp: anything with an
@@ -101,9 +147,55 @@ export function Settings({ ctx }: { ctx: Ctx }) {
                 {srv?.source.startsWith("environment") && <> · set by HIBR_SERVER_URL</>}</span>
             </div>
             {srv && (srv.reachable
-              ? <div className="banner info"><div className="grow">Connected · {srv.models.length} model(s){srv.models.length > 0 && <>: <code>{srv.models.slice(0, 8).join(", ")}{srv.models.length > 8 ? " …" : ""}</code></>}
-                  {srv.models.length === 0 && <> · add a vision model first, e.g. <code>ollama pull qwen3-vl:8b</code></>}</div></div>
-              : <div className="banner err"><div className="grow">{srv.error}</div></div>)}
+              ? <div className="banner info"><div className="grow">Connected{srv.ollama ? " to Ollama" : ""} · {srv.models.length} model(s)
+                  {srv.models.length === 0 && <> · get a vision model below</>}</div>
+                  <button className="btn ghost" disabled={srvBusy} onClick={() => { loadServer(); ctx.refresh(); }}>Refresh</button></div>
+              : <div className="banner err"><div className="grow">{srv.error}</div>
+                  <button className="btn ghost" disabled={srvBusy} onClick={() => { loadServer(); ctx.refresh(); }}>Try again</button></div>)}
+            {srv?.reachable && srv.models.length > 0 && (
+              <div className="srv-models">
+                {srv.models.map((m) => {
+                  const reads = srv.vision?.[m];
+                  return (
+                    <div key={m} className="srv-model">
+                      <code>server:{m}</code>
+                      {reads === true && <span className="badge good">reads images</span>}
+                      {reads === false && <span className="badge">text only: can't read a page</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {srv?.reachable && srv.ollama && (
+              <div className="field">
+                <label>Get a vision model into Ollama</label>
+                {pulling ? (
+                  <div className="srv-pull">
+                    <div className="grow">
+                      <div>{pulling.model}: {pulling.status}{pulling.total > 0 && <> · {mb(pulling.done)} of {mb(pulling.total)}</>}</div>
+                      <div className="bar"><i className={pulling.total ? "" : "indeterminate"}
+                        style={{ width: pulling.total ? `${Math.round((100 * pulling.done) / pulling.total)}%` : undefined }} /></div>
+                    </div>
+                    <button className="btn ghost danger" onClick={() => pullAbort.current?.abort()}>Stop</button>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <input className="input" style={{ flex: 1, minWidth: 220 }} value={pullName} placeholder="model name, e.g. glm-ocr or qwen3-vl:8b"
+                             onChange={(e) => setPullName(e.target.value)}
+                             onKeyDown={(e) => { if (e.key === "Enter" && pullName.trim()) pullModel(pullName.trim()); }} />
+                      <button className="btn primary" disabled={!pullName.trim()} onClick={() => pullModel(pullName.trim())}>Download</button>
+                    </div>
+                    <span className="hint">
+                      {suggest.filter((g) => !srv.models.includes(g.model) && !srv.models.includes(`${g.model}:latest`)).map((g, i) => (
+                        <span key={g.model}>{i > 0 && " · "}<a href="#" onClick={(e) => { e.preventDefault(); setPullName(g.model); }}>{g.model}</a> ({g.note})</span>
+                      ))}
+                      {" "}· Ollama shows the size as the download starts; you can stop it. More: <a href="#" onClick={(e) => { e.preventDefault(); openLink("https://ollama.com/search?c=vision"); }}>ollama.com</a>
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
             {serverKey && (
               <div className="field">
                 <label>Server API key (only if your server asks for one)</label>

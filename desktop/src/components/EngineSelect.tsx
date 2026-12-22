@@ -52,7 +52,8 @@ export function engineOptions(engines: EngineInfo[], models: ModelInfo[], modelS
   for (const m of models.filter((m) => m.name.startsWith("hf:")))
     out.push({ value: m.name, label: m.name, group: "ready", note: "Hugging Face model" });
   if (modelServer?.reachable)
-    for (const m of modelServer.models) out.push({ value: `server:${m}`, label: `server:${m}`, group: "ready", note: "your server" });
+    for (const m of modelServer.models)  // text-only models can't read a page: Settings lists them, the menus don't
+      if (modelServer.vision?.[m] !== false) out.push({ value: `server:${m}`, label: `server:${m}`, group: "ready", note: "your server" });
   return out;
 }
 

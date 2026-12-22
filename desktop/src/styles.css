@@ -216,6 +216,10 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 6px; transition: width 0.25s; }
 
 /* settings */
+.srv-models { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px; }
+.srv-model { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.srv-pull { display: flex; gap: 12px; align-items: center; }
+.srv-pull .grow { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .settings { max-width: 720px; display: flex; flex-direction: column; gap: 18px; }
 .settings .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 .settings h2 { margin: 0; font-size: 15px; }

@@ -108,7 +108,10 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const cloud = ctx.engines.find((e) => e.name === engine.split(":")[0])?.cloud ?? false;
   const unread = unreadLangs(engine, langs, ctx.engines);
 
-  async function run(file = doc.file, preview = doc.preview) {
+  // "Run again" with nothing changed means a real new read; after a change, a cached result is what the user wants.
+  const settingsNow = JSON.stringify([engine, langs, refine, layout]);
+  const shownWith = useRef<string | null>(null);
+  async function run(file = doc.file, preview = doc.preview, fresh = false) {
     if (!file || !cloudConsent(engine, ctx.engines)) return;
     if (doc.result?.pages.some((p) => p.lines.some((l) => l.edited)) && !confirm("Reading again replaces the lines you edited. Continue?")) return;
     setArea(null);
@@ -116,9 +119,15 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setBusy(true);
     setError(null);
     try {
-      const result = await api.ocr(file, file.name, { engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout });
+      const result = await api.ocr(file, file.name, { engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout,
+                                                      cache: fresh ? false : undefined });
       setDoc({ file, preview, result });
-      ctx.toast(`Read ${result.pages.length} page(s) with ${result.engine} in ${result.seconds.toFixed(1)} s`);
+      shownWith.current = settingsNow;
+      const cached = result.pages.length > 0 && result.pages.every((p) => p.cached);
+      const stood = result.pages.filter((p) => p.fallback);
+      ctx.toast(stood.length ? `${result.engine} failed on ${stood.length} page(s): ${stood[0].fallback!.split(" (")[0]} read ${stood.length > 1 ? "them" : "it"} instead`
+        : cached ? `Read before with ${result.engine}: shown from the cache`
+        : `Read ${result.pages.length} page(s) with ${result.engine} in ${result.seconds.toFixed(1)} s`);
     } catch (e) {
       const noEngine = (e as ApiError).noEngine;
       if (noEngine) setNeed(noEngine);
@@ -300,7 +309,8 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
         </label>
         <div className="spacer" />
         {cloud && <span className="badge accent" title="This engine uploads the page to an online service">cloud · page leaves this computer</span>}
-        <button className="btn primary" disabled={!doc.file || busy || !langs.length} onClick={() => run()}>
+        <button className="btn primary" disabled={!doc.file || busy || !langs.length}
+                onClick={() => run(doc.file, doc.preview, !!doc.result && shownWith.current === settingsNow)}>
           {busy ? <span className="spin" /> : <IconPlay />} {doc.result ? "Run again" : "Read text"}
         </button>
       </div>
@@ -452,7 +462,10 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                 <div className="pane-foot">
                   <span title={doc.result.auto_reason ? `auto chose ${doc.result.engine}: ${doc.result.auto_reason}` : undefined}>
                     Engine <b>{doc.result.engine}</b>{doc.result.auto_reason && <> (auto)</>}</span>
-                  <span><b>{doc.result.seconds.toFixed(1)} s</b></span>
+                  {doc.result.pages.length > 0 && doc.result.pages.every((p) => p.cached)
+                    ? <span title="This page was read before with the same engine and settings">From cache · <button className="link" disabled={busy}
+                        onClick={() => run(doc.file, doc.preview, true)}>read again</button></span>
+                    : <span><b>{doc.result.seconds.toFixed(1)} s</b></span>}
                   <span><b>{stats.lines}</b> lines · <b>{stats.chars.toLocaleString()}</b> characters</span>
                   {stats.conf != null && <span>Confidence <b>{Math.round(stats.conf * 100)}%</b>{stats.low > 0 && <> · <button className="link warn" onClick={nextLow}
                     title="Jump to the next line with low confidence"><b>{stats.low}</b> to check ›</button></>}</span>}

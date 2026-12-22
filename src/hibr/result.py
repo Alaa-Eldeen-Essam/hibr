@@ -24,6 +24,8 @@ class Page:
     lines: list[Line] = field(default_factory=list)
     seconds: float = 0.0
     raw: Any = None  # the provider's own response, when asked for with keep_raw (cloud and server engines)
+    cached: bool = False  # True when this page came from the result cache (same pixels, engine and settings)
+    fallback: str | None = None  # the engine that read this page after the chosen one failed on it (and why)
 
     @property
     def text(self) -> str:
@@ -58,6 +60,24 @@ class Result:
                 out.append(heads.get(line.label or "", "") + line.text)
             out.append("")
         return "\n".join(out).strip() + "\n"
+
+    def to_hocr(self) -> str:
+        """hOCR (HTML with line and word boxes), all pages: for OCRmyPDF and other hOCR tools."""
+        from .export import hocr
+
+        return hocr(self)
+
+    def to_alto(self) -> str:
+        """ALTO v4 XML, all pages: the format libraries and archives use."""
+        from .export import alto
+
+        return alto(self)
+
+    def to_page_xml(self, index: int = 0, image_name: str = "page.png") -> str:
+        """PAGE XML (2019) for one page: for Transkribus, eScriptorium and other PAGE tools."""
+        from .export import page_xml
+
+        return page_xml(self, index, image_name)
 
     def __str__(self) -> str:
         return self.text

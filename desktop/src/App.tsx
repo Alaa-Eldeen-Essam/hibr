@@ -84,6 +84,13 @@ export default function App() {
     api.models().then((m) => { setModels(m); setModelsLoaded(true); }).catch(() => {});
     api.modelServer().then(setModelServer).catch(() => setModelServer(null));
   }, []);
+  // Ollama may start, or get a new model, while Hibr is open: look again when the window gets focus.
+  useEffect(() => {
+    if (server !== "ok") return;
+    const again = () => api.modelServer().then(setModelServer).catch(() => setModelServer(null));
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [server]);
 
   // Start the engine (hibr serve) through the native shell, then wait until the API answers.
   const boot = useCallback(async (s: Settings) => {

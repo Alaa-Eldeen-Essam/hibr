@@ -32,13 +32,26 @@ class OCR:
 
     def __init__(self, engine: str = "auto", langs="en", *, fix_digits: bool = True,
                  refine_numbers: bool = False, layout: bool = False, device: str = "auto", keep_raw: bool = False,
-                 prompt: str | None = None):
+                 prompt: str | None = None, cache: bool = True, clean: str | None = None,
+                 fallback: bool | None = None):
         self.langs = languages.normalize(langs)
         self.fix_digits = fix_digits
         self.refine_numbers = refine_numbers
         self.layout = layout
         self.keep_raw = keep_raw
         self._prompt = prompt
+        #: Reuse an earlier result for the same page, engine and settings (HIBR_NO_CACHE=1 turns it off everywhere).
+        self.cache = cache
+        #: Clean each page up before reading ("basic": straighten and contrast); boxes are in the cleaned page.
+        self.clean = clean or None
+        #: When the engine fails on a page, read that page with the next suitable installed engine.
+        #: None (the default) means: on for "auto", off for a named engine.
+        self.fallback = (engine.strip().lower() == "auto") if fallback is None else fallback
+        self._fallbacks: dict[str, Engine] = {}
+        if self.clean:
+            from .preprocess import get as pipeline
+
+            pipeline(self.clean)  # an unknown name fails here, not on the first page
         #: Why "auto" chose this engine (None when the engine was named).
         self.auto_reason: str | None = None
         base, sep, variant = engine.strip().partition(":")  # hf:<org>/<repo> keeps its case (Hugging Face ids do)
@@ -88,12 +101,30 @@ class OCR:
 
     def read_images(self, images: list) -> Result:
         """OCR already-loaded page images (PIL). `read()` is load_pages() + this."""
+        from . import cache
+
         self._use_prompt()
         result = Result(engine=self.engine.name, languages=self.langs)
+        use_cache = self.cache and not self.keep_raw and cache.enabled()
         for i, image in enumerate(images):
+            k = cache.key(image, self._cache_settings()) if use_cache else None
+            if k and (hit := cache.get(k, i)):
+                result.pages.append(hit)
+                continue
             t = time.perf_counter()
+            if self.clean:
+                from .preprocess import get as pipeline
+
+                image = pipeline(self.clean)(image)
             self.engine.last_raw = None
-            page = Page(index=i, width=image.width, height=image.height, lines=self.engine.read_image(image))
+            try:
+                lines, used = self.engine.read_image(image), None
+            except Exception as e:
+                if not self.fallback:
+                    raise
+                lines, used = self._read_with_fallback(image, e)
+                k = None  # don't keep a stand-in's answer as the chosen engine's
+            page = Page(index=i, width=image.width, height=image.height, lines=lines, fallback=used)
             if self.keep_raw:
                 page.raw = self.engine.last_raw
             if self.layout and not self.engine.layout_aware:
@@ -105,8 +136,41 @@ class OCR:
             if self.refine_numbers:
                 refine_numeric_lines(page, image, self.engine.read_image, RefineOptions())
             page.seconds = round(time.perf_counter() - t, 3)
+            if k:
+                cache.put(k, page)
             result.pages.append(page)
         return result
+
+    def _read_with_fallback(self, image, error: Exception):
+        """The chosen engine failed on this page: try the other installed engines for these languages, in auto order."""
+        from .config import has_gpu
+
+        tried = [f"{self.engine.name}: {type(error).__name__}: {error}"]
+        for name, _ in auto_order(self.langs, has_gpu()):
+            cls = ENGINES[name]
+            if name == self.engine.name or not cls.available() or not all(cls.supports(l) for l in self.langs):
+                continue
+            try:
+                if name not in self._fallbacks:
+                    self._fallbacks[name] = make_engine(cls, self.langs, "auto")
+                return self._fallbacks[name].read_image(image), f"{name} ({self.engine.name} failed: {error})"[:200]
+            except Exception as e:
+                tried.append(f"{name}: {type(e).__name__}: {e}")
+        raise HibrError("Every engine failed on this page:\n" + "\n".join(tried)) from error
+
+    def _cache_settings(self) -> dict:
+        """Everything besides the pixels that changes what a read returns."""
+        from . import __version__
+
+        e = self.engine
+        s = {"engine": e.name, "variant": e.variant, "langs": self.langs, "layout": self.layout,
+             "fix_digits": self.fix_digits, "refine_numbers": self.refine_numbers, "hibr": __version__,
+             "prompt": e.prompt if isinstance(e.prompt, str) else None, "clean": self.clean}
+        if e.name == "server":  # the same model name on another server is another model
+            from .config import server_url
+
+            s["server"] = server_url()[0]
+        return s
 
 
     def read_region(self, image, box, pad: int = 6) -> Page:

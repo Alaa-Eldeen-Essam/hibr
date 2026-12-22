@@ -2,7 +2,8 @@
 
 export type BBox = [number, number, number, number];
 export interface Line { text: string; bbox: BBox | null; confidence: number | null; label: string | null; edited?: boolean }
-export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown }
+export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown; cached?: boolean; fallback?: string | null }
+export interface CacheStats { entries: number; bytes: number; folder: string; enabled: boolean }
 export interface OcrResult { engine: string; languages: string[]; pages: Page[]; text: string; markdown: string; seconds: number; auto_reason?: string | null }
 export interface EngineInfo { name: string; installed: boolean; description: string; licence: string; languages: string[] | "many"; layout: boolean; cloud: boolean; prompt: string | null }
 export interface SetupOption {
@@ -21,7 +22,14 @@ export interface CloudModels {
   models: { id: string; name: string; vision: boolean | null }[];
 }
 export interface PromptInfo { engine: string; default: string; saved: string | null; prompt: string }
-export interface ModelServer { url: string; source: string; reachable: boolean; models: string[]; error: string | null; key_set: boolean }
+export interface ModelServer {
+  url: string; source: string; reachable: boolean; models: string[]; error: string | null; key_set: boolean;
+  /** True when the server is Ollama: Hibr can then tell which models read images and pull new ones. */
+  ollama?: boolean;
+  /** Per model: true when it reads images, false when text only (Ollama only; missing = unknown). */
+  vision?: Record<string, boolean>;
+}
+export interface ServerSuggestion { model: string; note: string }
 export interface KeyStatus { provider: string; name: string; set: boolean; masked: string | null; source: string | null; get_key_url: string }
 export interface ModelInfo { name: string; engine: string; size: number; licence: string }
 export interface CatalogItem {
@@ -126,11 +134,14 @@ export const api = {
   modelServer: () => call<ModelServer>("/api/server"),
   setModelServer: (url: string | null) => call<ModelServer>("/api/server", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }),
+  cacheStats: () => call<CacheStats>("/api/cache"),
+  clearCache: () => call<{ removed: number }>("/api/cache", { method: "DELETE" }),
+  serverSuggestions: () => call<ServerSuggestion[]>("/api/server/suggestions"),
   removeKey: (provider: string) => call<{ removed: boolean }>(`/api/keys/${provider}`, { method: "DELETE" }),
   plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
   remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),
   preview: (file: Blob, name: string) => call<Preview>("/api/preview", { method: "POST", body: form(file, name, {}) }),
-  ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string }) =>
+  ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string; cache?: boolean }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "json" }) }),
   /** Re-read one area of one page; box in page pixels (the same space as the line boxes). */
   ocrRegion: (file: Blob, name: string, o: { engine: string; langs: string; page: number; box: BBox }) =>
@@ -145,11 +156,17 @@ export const api = {
     call<CompareRow[]>("/api/compare", { method: "POST", body: form(file, name, { engines: engines.join(","), langs }) }),
 
   /** Streams NDJSON progress lines from POST /api/pull. */
-  async pull(name: string, onEvent: (e: PullEvent) => void) {
-    const r = await fetch(base + "/api/pull", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+  pull: (name: string, onEvent: (e: PullEvent) => void) => ndjson("/api/pull", { name }, onEvent),
+  /** Pulls a model into the user's Ollama; abort the signal to cancel. */
+  serverPull: (model: string, onEvent: (e: PullEvent) => void, signal?: AbortSignal) =>
+    ndjson("/api/server/pull", { model }, onEvent, signal),
+};
+
+async function ndjson(path: string, body: unknown, onEvent: (e: PullEvent) => void, signal?: AbortSignal) {
+    const r = await fetch(base + path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
     });
-    if (!r.ok || !r.body) throw new ApiError(r.status, (await r.json().catch(() => ({}))).detail ?? "pull failed");
+    if (!r.ok || !r.body) throw new ApiError(r.status, (await r.json().catch(() => ({}))).detail ?? "download failed");
     const reader = r.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -164,8 +181,7 @@ export const api = {
         if (line) onEvent(JSON.parse(line));
       }
     }
-  },
-};
+}
 
 // ---------------------------------------------------------------- native (Tauri) bridge
 
