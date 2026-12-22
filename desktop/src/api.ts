@@ -57,7 +57,7 @@ export interface PullPlan { name: string; description: string; licence: string; 
   pack?: string | null;
   /** The pack must be installed before the model's files can be listed (paddle, easyocr). */
   pack_first?: boolean }
-export interface PreviewPage { width: number; height: number; ocr_width: number; ocr_height: number; png: string }
+export interface PreviewPage { /** Which page of the document, counted from 0. */ index: number; width: number; height: number; ocr_width: number; ocr_height: number; png: string }
 export interface Preview { /** Set by the app: these pages were cleaned up. */ clean?: string; page_count: number; pages: PreviewPage[] }
 export interface CompareRow { engine: string; text?: string; seconds?: number; error?: string; pages?: Page[] }
 export interface PullEvent { status: string; file?: string; completed?: number | null; total?: number | null; error?: string; name?: string; size?: number }
@@ -163,8 +163,9 @@ export const api = {
   plan: (name: string) => call<PullPlan>(`/api/pull/plan?name=${encodeURIComponent(name)}`),
   remove: (name: string) => call<{ status: string }>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" }),
   /** Page images; with clean, the pages as the clean-up leaves them (that is where the boxes are). */
-  preview: async (file: Blob, name: string, clean = ""): Promise<Preview> =>
-    ({ ...await call<Preview>("/api/preview", { method: "POST", body: form(file, name, { clean: clean || undefined }) }), clean }),
+  preview: async (file: Blob, name: string, clean = "", pages?: number[]): Promise<Preview> =>
+    ({ ...await call<Preview>("/api/preview", { method: "POST", body: form(file, name, {
+      clean: clean || undefined, max_pages: pages ? undefined : "1", pages: pages?.map((n) => n + 1).join(",") }) }), clean }),
   ocr: (file: Blob, name: string, o: { engine: string; langs: string; refine_numbers?: boolean; fix_digits?: boolean; layout?: boolean; pages?: string; cache?: boolean; clean?: string }) =>
     call<OcrResult>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "json" }) }),
   /** Re-read one area of one page; box in page pixels (the same space as the line boxes). */
@@ -174,7 +175,7 @@ export const api = {
   /** Named fields; the values are looked up in the result on screen, so their boxes fit the page shown. */
   fields: async (file: Blob, name: string, o: { fields: string[]; list?: string; engine: string; langs: string; clean?: string; result: OcrResult }): Promise<FieldsResult> =>
     ({ ...await call<FieldsResult>("/api/fields", { method: "POST", body: form(file, name, {
-      fields: JSON.stringify(o.fields), list: o.list, engine: o.engine, langs: o.langs, clean: o.clean,
+      fields: JSON.stringify(o.fields), list: o.list, pages: o.result.pages.map((p) => p.index + 1).join(","), engine: o.engine, langs: o.langs, clean: o.clean,
       result: JSON.stringify({ engine: o.result.engine, languages: o.result.languages, pages: o.result.pages }) }) }), pageCount: o.result.pages.length }),
   /** This result as it is now, in a standard OCR format (PAGE XML: a zip when there are several pages). */
   exportResult: async (name: string, result: OcrResult, format: "hocr" | "alto" | "page"): Promise<Blob> => {
@@ -190,8 +191,8 @@ export const api = {
     call<Blob>("/api/pdf", { method: "POST", body: form(file, name, { clean, result: JSON.stringify({ engine: result.engine, languages: result.languages, pages: result.pages }) }) }),
   ocrPdf: (file: Blob, name: string, o: { engine: string; langs: string }) =>
     call<Blob>("/api/ocr", { method: "POST", body: form(file, name, { ...o, format: "pdf" }) }),
-  compare: (file: Blob, name: string, engines: string[], langs: string) =>
-    call<CompareRow[]>("/api/compare", { method: "POST", body: form(file, name, { engines: engines.join(","), langs }) }),
+  compare: (file: Blob, name: string, engines: string[], langs: string, page = 0) =>
+    call<CompareRow[]>("/api/compare", { method: "POST", body: form(file, name, { engines: engines.join(","), langs, pages: String(page + 1) }) }),
 
   /** Streams NDJSON progress lines from POST /api/pull. */
   pull: (name: string, onEvent: (e: PullEvent) => void) => ndjson("/api/pull", { name }, onEvent),

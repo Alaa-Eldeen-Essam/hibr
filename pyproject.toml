@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hibr"
-version = "0.9.0"
+version = "0.9.1"
 description = "Hibr OCR: like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language."
 readme = "README.md"
 license = "Apache-2.0"
@@ -12,9 +12,10 @@ requires-python = ">=3.10"
 authors = [{ name = "Alaa Eldeen Essam" }]
 keywords = ["ocr", "optical-character-recognition", "local-ocr", "offline-ocr", "ollama", "document-ai", "pdf-ocr",
             "searchable-pdf", "multilingual", "tesseract", "paddleocr", "easyocr", "surya", "glm-ocr", "deepseek-ocr",
-            "vision-language-model", "llama-cpp"]
+            "vision-language-model", "llama-cpp", "ocr-api", "mcp-server", "ai-agents", "invoice-ocr", "handwriting-recognition",
+            "document-extraction", "mistral-ocr", "image-to-text"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",

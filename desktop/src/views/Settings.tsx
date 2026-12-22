@@ -39,21 +39,23 @@ export function Settings({ ctx }: { ctx: Ctx }) {
   const [pullName, setPullName] = useState("");
   const [pulling, setPulling] = useState<{ model: string; status: string; done: number; total: number } | null>(null);
   const pullAbort = useRef<AbortController | null>(null);
+  const [pullError, setPullError] = useState<string | null>(null);
   useEffect(() => { if (srv?.ollama && !suggest.length) api.serverSuggestions().then(setSuggest).catch(() => {}); }, [srv?.ollama]);
   async function pullModel(model: string) {
     const ctl = new AbortController();
     pullAbort.current = ctl;
     setPulling({ model, status: "starting", done: 0, total: 0 });
+    setPullError(null);
     let failed: string | null = null;
     try {
       await api.serverPull(model, (e) => {
         if (e.status === "error") failed = e.error ?? "download failed";
         else setPulling((p) => p && { ...p, status: e.status, done: e.completed ?? p.done, total: e.total ?? p.total });
       }, ctl.signal);
-      if (failed) ctx.toast(failed);
+      if (failed) setPullError(failed);
       else { ctx.toast(`${model} is ready: pick server:${model} in any engine menu`); setPullName(""); }
     } catch (e) {
-      if (!ctl.signal.aborted) ctx.toast((e as ApiError).message);
+      if (!ctl.signal.aborted) setPullError((e as ApiError).message);
       else ctx.toast("Download stopped");
     } finally {
       setPulling(null); pullAbort.current = null;
@@ -215,6 +217,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
                   {srv?.reachable && srv.ollama && (
                     <div className="field">
                       <label>Get a vision model into Ollama</label>
+                      {pullError && <div className="banner err" role="alert" style={{ margin: 0 }}><div className="grow">{pullError}</div></div>}
                       {pulling ? (
                         <div className="srv-pull">
                           <div className="grow">

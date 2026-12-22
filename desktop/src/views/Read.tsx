@@ -1,17 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, cloudConsent, rebuild, saveFile, type BBox, type EngineInfo, type Line, type OcrResult, type Preview } from "../api";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, ApiError, cloudConsent, rebuild, saveFile, type BBox, type EngineInfo, type Line, type OcrResult, type Preview, type PreviewPage } from "../api";
 import { DropZone, sampleFile, ACCEPT } from "../components/DropZone";
 import { EngineSelect } from "../components/EngineSelect";
 import { LangPicker } from "../components/LangPicker";
-import { IconCopy, IconPlay, IconSave, IconUpload } from "../components/icons";
+import { IconChevron, IconCopy, IconPlay, IconSave, IconUpload, IconX } from "../components/icons";
 import { LineText } from "../components/LineText";
 import { RecommendDialog } from "../components/RecommendDialog";
+import { Pager, parsePages } from "../components/Pager";
 import { PromptButton } from "../components/PromptButton";
 import type { Ctx } from "../App";
 import { FieldsTab } from "../components/FieldsTab";
 import { langName, saveLangs, savedLangs } from "../languages";
 
 export interface DocState { file: File | null; preview: Preview | null; result: OcrResult | null }
+
+/** Longer documents wait for a click, so nobody starts an hour of reading by dropping a book. */
+const ASK_FIRST = 10;
+/** The read that may still change the screen: a newer one, or another file, ends it at the next page. */
+let job = 0;
 
 const LOW = 0.6; // lines below this confidence get an amber marker
 const isLow = (l: Line) => l.confidence != null && l.confidence < LOW;
@@ -79,7 +85,12 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const hasLayout = ctx.models.some((m) => m.name === "paddle-layout");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(0); // of the document, counted from 0
+  const [pick, setPick] = useState("");
+  const [progress, setProgress] = useState<{ at: number; done: number; total: number } | null>(null);
+  /** Page images fetched as they are looked at, by clean-up and page. */
+  const [seen, setSeen] = useState<Record<string, PreviewPage>>({});
+  const asked = useRef(new Set<string>());
   const [hot, setHot] = useState<number | null>(null);
   const [tab, setTab] = useState<"lines" | "md" | "json" | "fields">("lines");
   /** The field value pointed at in the Fields tab. */
@@ -97,15 +108,21 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   }, [ctx.server]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function open(file: File) {
+    job++;
     setError(null);
     setPage(0);
+    setPick("");
+    setProgress(null);
+    setBusy(false);
+    setSeen({});
+    asked.current = new Set();
     setArea(null);
     setEditing(null);
     setDoc({ file, preview: null, result: null });
     try {
       const preview = await api.preview(file, file.name, clean);
       setDoc({ file, preview, result: null });
-      await run(file, preview);
+      if (preview.page_count <= ASK_FIRST) await run(file, preview, false, parsePages("", preview.page_count)!);
     } catch (e) {
       setError(e as ApiError);
     }
@@ -115,37 +132,75 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const unread = unreadLangs(engine, langs, ctx.engines);
 
   // "Run again" with nothing changed means a real new read; after a change, a cached result is what the user wants.
-  const settingsNow = JSON.stringify([engine, langs, refine, layout, clean]);
+  const settingsNow = JSON.stringify([engine, langs, refine, layout, clean, pick]);
   const shownWith = useRef<string | null>(null);
-  async function run(file = doc.file, preview = doc.preview, fresh = false) {
-    if (!file || !cloudConsent(engine, ctx.engines)) return;
-    if (doc.result?.pages.some((p) => p.lines.some((l) => l.edited)) && !confirm("Reading again replaces the lines you edited. Continue?")) return;
+  const stop = useRef(false);
+  const count = doc.preview?.page_count ?? 1;
+  const chosen = parsePages(pick, count);
+  /** Reads page by page, so results show as they come and Stop keeps what is there. add: keep the pages already read. */
+  async function run(file = doc.file, preview = doc.preview, fresh = false, todo = chosen, add = false) {
+    if (!file || !todo?.length || !cloudConsent(engine, ctx.engines)) return;
+    if (!add && doc.result?.pages.some((p) => p.lines.some((l) => l.edited)) && !confirm("Reading again replaces the lines you edited. Continue?")) return;
     setArea(null);
     setEditing(null);
     setBusy(true);
     setError(null);
+    const mine = ++job;
+    stop.current = false;
     try {
       if ((preview?.clean ?? "") !== clean) preview = await api.preview(file, file.name, clean);
-      const result = await api.ocr(file, file.name, { clean: clean || undefined, engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout,
-                                                      cache: fresh ? false : undefined });
-      setDoc({ file, preview, result });
-      shownWith.current = settingsNow;
+      let all: OcrResult | null = add ? doc.result : null;
+      if (!add) setPage(todo.includes(page) ? page : todo[0]);
+      if (!add && todo.length > 1) setDoc({ file, preview, result: null });
+      const read: OcrResult["pages"] = [];
+      let seconds = 0;
+      for (const [i, n] of todo.entries()) {
+        if (todo.length > 1) setProgress({ at: n, done: i, total: todo.length });
+        const r = await api.ocr(file, file.name, { clean: clean || undefined, engine, langs: langs.join(","), refine_numbers: refine, layout: layout && hasLayout,
+                                                   cache: fresh ? false : undefined, pages: String(n + 1) });
+        if (mine !== job) return;
+        read.push(...r.pages);
+        seconds += r.seconds;
+        all = !all ? r : rebuild({ ...all, engine: all.engine === r.engine ? r.engine : `${all.engine} + ${r.engine}`, seconds: all.seconds + r.seconds,
+                                   pages: [...all.pages.filter((p) => p.index !== n), ...r.pages].sort((a, b) => a.index - b.index) });
+        setDoc({ file, preview, result: all });
+        if (stop.current) break;
+      }
+      const result = { ...all!, pages: read, seconds };
+      shownWith.current = stop.current ? null : settingsNow;
       const cached = result.pages.length > 0 && result.pages.every((p) => p.cached);
       const stood = result.pages.filter((p) => p.fallback);
       ctx.toast(stood.length ? `${result.engine} failed on ${stood.length} page(s): ${stood[0].fallback!.split(" (")[0]} read ${stood.length > 1 ? "them" : "it"} instead`
         : cached ? `Read before with ${result.engine}: shown from the cache`
         : `Read ${result.pages.length} page(s) with ${result.engine} in ${result.seconds.toFixed(1)} s`);
     } catch (e) {
+      if (mine !== job) return;
       const noEngine = (e as ApiError).noEngine;
       if (noEngine) setNeed(noEngine);
       else setError(e as ApiError);
     } finally {
-      setBusy(false);
+      if (mine === job) { setBusy(false); setProgress(null); }
     }
   }
 
-  const resultPage = doc.result?.pages[page];
-  const shown = doc.preview?.pages[page];
+  const resultPage = doc.result?.pages.find((p) => p.index === page);
+  const picture = (n: number) => seen[`${shownClean ?? ""}|${n}`] ?? doc.preview?.pages.find((p) => p.index === n);
+  const shown = picture(page);
+  // Fetch the page on screen and the next one when they are not here yet.
+  useEffect(() => {
+    const file = doc.file, preview = doc.preview;
+    if (!file || !preview) return;
+    for (const n of [page, page + 1]) {
+      const key = `${preview.clean ?? ""}|${n}`;
+      if (n >= preview.page_count || picture(n) || asked.current.has(key)) continue;
+      asked.current.add(key);
+      const at = asked.current;
+      api.preview(file, file.name, preview.clean, [n]).then((r) => {
+        if (at !== asked.current || !r.pages[0]) return; // another file is open now
+        setSeen((s) => Object.fromEntries([...Object.entries(s).slice(-23), [key, r.pages[0]]]));
+      }).catch((e) => setError(e as ApiError)).finally(() => at.delete(key));
+    }
+  }, [page, doc.file, doc.preview, seen]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = useMemo(() => {
     const lines = doc.result?.pages.flatMap((p) => p.lines) ?? [];
     const confs = lines.map((l) => l.confidence).filter((c): c is number => c != null);
@@ -156,7 +211,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
 
   // ---- edit a line: double-click or ✎; Enter saves, Shift+Enter adds a line break, Esc cancels, empty deletes
   function startEdit(i: number) {
-    if (!resultPage) return;
+    if (!resultPage || busy) return;
     setEditing(i);
     setDraft(resultPage.lines[i].text);
   }
@@ -164,13 +219,15 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     if (editing == null || !doc.result) return;
     const i = editing;
     setEditing(null);
-    const line = doc.result.pages[page].lines[i];
+    const mineNow = resultPage?.lines ?? [];
+    const line = mineNow[i];
+    if (!line) return;
     const text = draft.trim();
     if (text === line.text) return;
     const lines = text
-      ? doc.result.pages[page].lines.map((l, j) => (j === i ? { ...l, text, edited: true, confidence: null } : l))
-      : doc.result.pages[page].lines.filter((_, j) => j !== i);
-    const pages = doc.result.pages.map((p, k) => (k === page ? { ...p, lines } : p));
+      ? mineNow.map((l, j) => (j === i ? { ...l, text, edited: true, confidence: null } : l))
+      : mineNow.filter((_, j) => j !== i);
+    const pages = doc.result.pages.map((p) => (p.index === page ? { ...p, lines } : p));
     setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
     ctx.toast(text ? "Line edited" : "Line deleted");
   }
@@ -178,12 +235,13 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   /** Jump to the next line that needs checking, across pages. */
   function nextLow() {
     const pages = doc.result?.pages ?? [];
+    const start = Math.max(0, pages.findIndex((p) => p.index >= page));
     for (let k = 0; k <= pages.length; k++) {
-      const p = (page + k) % pages.length;
+      const p = (start + k) % pages.length;
       const from = k === 0 && hot != null ? hot + 1 : 0;
       const i = pages[p].lines.findIndex((l, j) => j >= from && isLow(l));
       if (i >= 0) {
-        setPage(p);
+        setPage(pages[p].index);
         setHot(i);
         setTab("lines");
         setTimeout(() => document.getElementById(`ln-${i}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
@@ -229,7 +287,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     return parts.map((p) => ({ text: p, bbox: parts.length === 1 ? a.box : null, confidence: null, label: null, edited: true }));
   }
   /** Box-less lines on this page: Replace can't place them on the page, so the user confirms which one the new text replaces. */
-  const loose = () => (doc.result?.pages[page].lines ?? []).map((l, i) => ({ l, i })).filter(({ l }) => !l.bbox);
+  const loose = () => (resultPage?.lines ?? []).map((l, i) => ({ l, i })).filter(({ l }) => !l.bbox);
   function guessTarget(text: string): number {
     const fresh = words(text);
     if (loose().some(({ l }) => similar(l, fresh))) return -1;
@@ -240,7 +298,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   function replaceArea() {
     if (!area?.lines || !doc.result) return;
     const fresh = areaLines(area);
-    const old = doc.result.pages[page].lines;
+    const old = resultPage?.lines ?? [];
     const freshWords = words(fresh.map((l) => l.text).join(" "));
     const target = area.target ?? -1;
     if (target >= 0 && old[target]) {
@@ -249,7 +307,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
       if (!span.whole) {  // only part of this line: swap those words, keep the rest of the line
         const text = [...span.toks.slice(0, span.start), freshText, ...span.toks.slice(span.end)].join(" ");
         const lines = old.map((l, i) => (i === target ? { ...l, text, edited: true, confidence: null } : l));
-        const pages = doc.result.pages.map((p, i) => (i === page ? { ...p, lines } : p));
+        const pages = doc.result.pages.map((p) => (p.index === page ? { ...p, lines } : p));
         setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
         ctx.toast(`Replaced "${span.toks.slice(span.start, span.end).join(" ")}" with the text from ${area.engine}`);
         setArea(null);
@@ -263,7 +321,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     let at = first >= 0 ? first : kept.findIndex((l) => l.bbox != null && l.bbox[1] > area.box[1]);
     if (at < 0) at = kept.length;
     const lines = [...kept.slice(0, at), ...fresh, ...kept.slice(at)];
-    const pages = doc.result.pages.map((p, i) => (i === page ? { ...p, lines } : p));
+    const pages = doc.result.pages.map((p) => (p.index === page ? { ...p, lines } : p));
     setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
     const gone = old.length - kept.length;
     ctx.toast(gone ? `Replaced ${gone} line(s) with ${fresh.length} from ${area.engine}`
@@ -314,30 +372,32 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
         <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} />
         <PromptButton engine={engine} engines={ctx.engines} toast={ctx.toast} />
         <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
-        <label className="toggle" title="Re-read lines with numbers from enhanced crops (slower, fixes digits)">
-          <input type="checkbox" checked={refine} onChange={(e) => setRefine(e.target.checked)} /> Refine numbers
-        </label>
-        <label className="toggle" title={hasLayout ? "Label titles, headers and tables, and fix the reading order" : "Pull paddle-layout in Models to enable"}
-               style={{ opacity: hasLayout ? 1 : 0.5 }}>
-          <input type="checkbox" disabled={!hasLayout} checked={layout && hasLayout} onChange={(e) => setLayout(e.target.checked)} /> Layout
-        </label>
-        {ctx.addons.clean.length > 1 ? (
-          <select className="select" value={clean} aria-label="Clean up" title={ctx.addons.clean.find((c) => c.name === clean)?.hint ?? "Clean the page up before reading"}
-                  onChange={(e) => setClean(e.target.value)}>
-            <option value="">No clean-up</option>
-            {ctx.addons.clean.map((c) => <option key={c.name} value={c.name}>Clean up: {c.label}</option>)}
-          </select>
-        ) : (
-          <label className="toggle" title="Straighten a crooked scan and darken a faint one before reading">
-            <input type="checkbox" checked={!!clean} onChange={(e) => setClean(e.target.checked ? "basic" : "")} /> Clean up
-          </label>
-        )}
+        <OptionsMenu on={Number(refine) + Number(layout && hasLayout) + Number(!!clean)}>
+          <label className="opt"><input type="checkbox" checked={refine} onChange={(e) => setRefine(e.target.checked)} />
+            <span><b>Refine numbers</b><small>Reads lines with numbers a second time, enlarged. Slower, fixes digits.</small></span></label>
+          <label className={`opt ${hasLayout ? "" : "off"}`}><input type="checkbox" disabled={!hasLayout} checked={layout && hasLayout} onChange={(e) => setLayout(e.target.checked)} />
+            <span><b>Layout</b><small>{hasLayout ? "Labels titles, headers and tables, and fixes the reading order." : "Get paddle-layout in Models to use this."}</small></span></label>
+          {ctx.addons.clean.length > 1 ? (
+            <div className="opt"><span><b>Clean up the page first</b>
+              <select className="select" value={clean} aria-label="Clean up" onChange={(e) => setClean(e.target.value)}>
+                <option value="">No clean-up</option>
+                {ctx.addons.clean.map((c) => <option key={c.name} value={c.name}>{c.label}</option>)}
+              </select>
+              <small>{ctx.addons.clean.find((c) => c.name === clean)?.hint}</small></span></div>
+          ) : (
+            <label className="opt"><input type="checkbox" checked={!!clean} onChange={(e) => setClean(e.target.checked ? "basic" : "")} />
+              <span><b>Clean up</b><small>Straightens a crooked scan and darkens a faint one before reading.</small></span></label>
+          )}
+        </OptionsMenu>
+        {count > 1 && <input className={`input pages ${chosen ? "" : "bad"}`} value={pick} disabled={busy} placeholder={`All ${count} pages`} aria-label="Pages to read"
+                             title={`Pages to read, such as 1-3,5. Empty: all ${count}`} onChange={(e) => setPick(e.target.value)} />}
         <div className="spacer" />
         {cloud && <span className="badge accent" title="This engine uploads the page to an online service">cloud · page leaves this computer</span>}
-        <button className="btn primary" disabled={!doc.file || busy || !langs.length}
+        {progress && <button className="btn" onClick={() => { stop.current = true; setProgress({ ...progress, total: -1 }); }} disabled={progress.total < 0}><IconX /> {progress.total < 0 ? "Stopping …" : "Stop"}</button>}
+        {!progress && <button className="btn primary" disabled={!doc.file || busy || !langs.length || !chosen}
                 onClick={() => run(doc.file, doc.preview, !!doc.result && shownWith.current === settingsNow)}>
-          {busy ? <span className="spin" /> : <IconPlay />} {doc.result ? "Run again" : "Read text"}
-        </button>
+          {busy ? <span className="spin" /> : <IconPlay />} {doc.result ? "Run again" : count > 1 && chosen ? `Read ${chosen.length} page${chosen.length === 1 ? "" : "s"}` : "Read text"}
+        </button>}
       </div>
 
       {need && (
@@ -369,17 +429,13 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
             <section className="pane">
               <div className="pane-head">
                 <span className="title">Document</span>
-                <button className={`btn ghost ${picking ? "on" : ""}`} disabled={!doc.result || busy}
+                <button className={`btn ghost ${picking ? "on" : ""}`} disabled={!resultPage || busy}
                         title="Drag a box around text to read just that area again, with any engine"
                         onClick={() => { setPicking(!picking); setArea(null); }}>
                   {picking ? "Drag over the text …" : "Re-read area"}
                 </button>
                 {doc.preview && doc.preview.page_count > 1 && (
-                  <div className="pager">
-                    <button className="btn ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>‹</button>
-                    Page {page + 1} of {doc.preview.page_count}
-                    <button className="btn ghost" disabled={page + 1 >= doc.preview.pages.length} onClick={() => setPage(page + 1)}>›</button>
-                  </div>
+                  <Pager page={page} count={doc.preview.page_count} onPage={(n) => { setPage(n); setHot(null); setArea(null); setEditing(null); }} />
                 )}
               </div>
               {area && (
@@ -457,7 +513,14 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                 <SaveMenu disabled={!doc.result} onSave={save} />
               </div>
               <div className="pane-body">
-                {busy && !doc.result && Array.from({ length: 9 }, (_, i) => <div key={i} className="skeleton" style={{ width: `${60 + ((i * 37) % 35)}%` }} />)}
+                {progress && progress.total > 0 && (
+                  <div className="reading"><span className="hint">Reading page {progress.at + 1} · {progress.done} of {progress.total} done</span>
+                    <div className="bar" role="progressbar" aria-valuenow={progress.done} aria-valuemax={progress.total}><i style={{ width: `${(100 * progress.done) / progress.total}%` }} /></div></div>)}
+                {!busy && doc.preview && count > 1 && !resultPage && (!doc.result || tab === "lines" || tab === "json") && (
+                  <div className="unread"><b>{doc.result ? `Page ${page + 1} is not read yet` : `This document has ${count} pages`}</b>
+                    <span className="hint">{doc.result ? "Read it on its own; the pages you have stay as they are." : "Read them all, or type the ones you need at the top, such as 1-3,5."}</span>
+                    <div className="row"><button className="btn" onClick={() => run(doc.file, doc.preview, false, [page], !!doc.result)}>Read page {page + 1}</button></div></div>)}
+                {busy && !resultPage && (!doc.result || progress) && Array.from({ length: 9 }, (_, i) => <div key={i} className="skeleton" style={{ width: `${60 + ((i * 37) % 35)}%` }} />)}
                 {doc.result && tab === "lines" && (
                   <div className="lines">
                     {resultPage?.lines.map((l, i) => (
@@ -491,7 +554,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                   <FieldsTab ctx={ctx} file={doc.file} result={doc.result} langs={langs} clean={shownClean}
                              onShow={(at, go) => { setPointed(at); if (at && go) setPage(at.page); }} />
                 )}
-                {doc.result && tab === "json" && <pre className="code">{JSON.stringify(doc.result.pages[page], null, 2)}</pre>}
+                {doc.result && tab === "json" && <pre className="code">{JSON.stringify(resultPage ?? null, null, 2)}</pre>}
               </div>
               {doc.result && (
                 <div className="pane-foot">
@@ -511,6 +574,24 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
         )}
       </div>
     </>
+  );
+}
+
+/** The switches most pages don't need, with room to say what each one does. The button counts the ones that are on. */
+function OptionsMenu({ on, children }: { on: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close); document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+  return (
+    <div className="pop-wrap" ref={ref}>
+      <button className={`btn ${on ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>Options{on > 0 && ` · ${on} on`} <IconChevron /></button>
+      {open && <div className="pop opt-pop">{children}</div>}
+    </div>
   );
 }
 

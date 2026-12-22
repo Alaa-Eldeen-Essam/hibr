@@ -58,11 +58,13 @@ def test_costs_from_each_providers_reply(home):
     assert usage.cost("openrouter", "any/model", {"usage": {"prompt_tokens": 5, "completion_tokens": 5, "cost": 0.0123}}) == 0.0123
     assert usage.cost("google-vision", None, {"responses": []}) == 0  # the free pages of the month
     assert usage.cost("ocr-space", None, {}) == 0
-    assert usage.cost("mistral", "mistral-ocr-latest", {"usage_info": {"pages_processed": 1}}) is None
+    assert usage.cost("mistral", "mistral-ocr-latest", {"usage_info": {"pages_processed": 2}}) == pytest.approx(0.008)
+    assert usage.cost("mistral", "mistral-small-latest", {"usage": {"prompt_tokens": 1000, "completion_tokens": 1000}}) == pytest.approx(0.00075)
+    assert usage.cost("mistral", "not-listed", {"usage": {"prompt_tokens": 1000}}) is None
     usage.set_price("mistral:mistral-ocr-latest", page=0.002)
     assert usage.cost("mistral", "mistral-ocr-latest", {"usage_info": {"pages_processed": 3}}) == pytest.approx(0.006)
     usage.set_price("mistral:mistral-ocr-latest")
-    assert usage.price("mistral", "mistral-ocr-latest") is None
+    assert usage.price("mistral", "mistral-ocr-latest") == {"page": 0.004}
 
 
 def test_pages_cache_hits_and_costs_are_counted_without_any_content(home, monkeypatch):

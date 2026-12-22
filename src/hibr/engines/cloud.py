@@ -412,7 +412,7 @@ def server_models(timeout: float = 4.0) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.load(r)
-        models = sorted({m.get("id") for m in data.get("data", []) if isinstance(m, dict) and m.get("id")})
+        models = sorted({m.get("id") for m in data.get("data") or [] if isinstance(m, dict) and m.get("id")})  # Ollama without models: null
         ollama = _ollama_base(url)
         vision = {m: _ollama_vision(ollama, m) for m in models} if ollama else {}
         return {"url": url, "source": source, "reachable": True, "models": models, "error": None, "key_set": bool(key),
@@ -461,7 +461,7 @@ def _ollama_vision(base: str, model: str) -> bool | None:
 
 # OCR-capable vision models in the Ollama library, suggested in the app (checked on ollama.com/library, Dec 2026).
 OLLAMA_SUGGESTIONS = [
-    {"model": "glm-ocr", "note": "OCR model, about 1.8 GB"},
+    {"model": "glm-ocr:q8_0", "note": "OCR model, about 1.8 GB"},
     {"model": "qwen3-vl:2b", "note": "small general vision model"},
     {"model": "deepseek-ocr", "note": "OCR model, about 6.7 GB"},
 ]
@@ -489,8 +489,10 @@ def pull_server_model(model: str):
             if not line.strip():
                 continue
             event = json.loads(line)
-            if event.get("error"):
-                raise HibrError(f"Ollama: {event['error']}")
+            if why := event.get("error"):
+                if "newer version of Ollama" in why:
+                    raise HibrError(f"{model} needs a newer Ollama than yours. Update Ollama from ollama.com/download, then try again.")
+                raise HibrError(f"Ollama: {' '.join(why.split())}")
             yield {k: event[k] for k in ("status", "completed", "total") if k in event}
     _VISION_CACHE.pop((base, model), None)
 

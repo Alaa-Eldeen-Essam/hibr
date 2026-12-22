@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.1 (22 Dec 2026)
+
+- **Long PDFs in the app.** Every page can be opened with the arrows or its number, pages are read one by one and appear as they
+  are ready, and *Stop* keeps what is done. A document over 10 pages waits for your click before it is read.
+- **Pick the pages to read** in the app, such as `1-3,5`.
+- **Compare any page** of a PDF, not only the first.
+- **Real page numbers.** When only some pages are read, the results, the API, the MCP server and the command line now give each page its number
+  in the document instead of counting from the first page read.
+- **Faster, smaller searchable PDFs.** A 100-page grainy scan took 11 seconds and 32 MB instead of 157 seconds and 306 MB in our
+  test, with a fraction of the memory. Clean pages are still stored without loss.
+- **Large documents need far less memory:** pages are opened one at a time (`hibr.inputs.open_pages`), also from multi-page TIFFs.
+- `POST /api/preview` takes `pages`, and gives each page's `index`.
+- **Questions and an engine comparison** in the README and on the [website](https://alaa-eldeen-essam.github.io/hibr/ocr-engines.html),
+  also as plain text for AI assistants ([llms.txt](https://alaa-eldeen-essam.github.io/hibr/llms.txt)).
+- Hibr is now marked as beta, no longer alpha.
+- **Read, Compare, Batch and Models have the calmer layout** that Usage and Settings got:
+  - Batch: files and the watched folder on the left, how to read them on the right, a progress bar, and the reason when the
+    Read button is off.
+  - Models: sections for *Get models*, *From Hugging Face*, *Installed* and *Engine packs*, and a search by name or language.
+  - Compare: the document and your choices stay together above the results, with *Another file* to swap the page.
+  - Read: number clean-up, layout and page clean-up are together under one *Options* button.
+- **Downloading a model into your Ollama:** an Ollama without any models no longer gives an error, a failed download stays on
+  the screen with its reason, and an Ollama that is too old for the model says so. Hibr suggests `glm-ocr:q8_0`, about 1.8 GB.
+- **Mistral prices** for Mistral OCR (by page), Large, Small, 5 Flash, 5 Nano and Ministral, so their cost is estimated too.
+
 ## 0.9.0 (22 Dec 2026)
 
 - **A calmer look.** Warm paper-like light theme and a soft dark one, more readable greys, no glow. The theme follows your

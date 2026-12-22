@@ -83,6 +83,7 @@ button, input, select { font: inherit; color: inherit; }
 .topbar { display: flex; align-items: center; gap: 10px; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--bg-2); flex-wrap: wrap; min-height: 68px; }
 .topbar h1 { font-size: 19px; margin: 0 10px 0 0; letter-spacing: -0.2px; }
 .topbar .spacer { flex: 1; }
+.topbar > .select { width: 240px; min-width: 150px; flex: 0 1 auto; }
 .content { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 32px; }
 
 /* ---------------------------------------------------------------- controls */
@@ -106,7 +107,7 @@ button, input, select { font: inherit; color: inherit; }
 .chip .x { opacity: 0.6; }
 .file-chip { display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--line); max-width: 300px; }
 .file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-chip small { color: var(--muted); }
+.file-chip small { color: var(--muted); white-space: nowrap; }
 .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--muted); font-size: 13px; user-select: none; }
 .toggle input { accent-color: var(--accent); width: 15px; height: 15px; }
 
@@ -185,8 +186,8 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .badge.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
 .badge.accent { color: var(--accent); border-color: var(--accent); }
 .card-body { padding: 4px 0; max-height: 520px; overflow: auto; }
-.cmp-doc { display: grid; grid-template-columns: 240px 1fr; gap: 18px; margin-bottom: 18px; align-items: start; }
-.cmp-doc img { width: 100%; border-radius: 8px; box-shadow: var(--shadow); background: #fff; }
+.panel.cmp-doc { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 24px; margin-bottom: 18px; align-items: start; }
+.cmp-doc > img { width: 100%; max-height: 230px; object-fit: cover; object-position: top; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
 .skeleton { height: 12px; border-radius: 6px; margin: 12px 16px; background: linear-gradient(90deg, var(--panel-2), var(--line), var(--panel-2)); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
@@ -284,14 +285,13 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .link:hover { text-decoration: underline; }
 
 /* batch */
-.batch-drop { height: auto; padding: 26px; cursor: pointer; gap: 6px; }
-.batch-list { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-.batch-sum { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
-.batch-sum b { color: var(--text); }
-.batch-row { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.batch-drop { height: auto; min-height: clamp(220px, 40vh, 460px); padding: 26px; cursor: pointer; gap: 6px; }
+.batch-drop:hover { border-color: var(--accent); }
+.batch-rows { border-radius: 10px; margin: 0 -8px; } .batch-rows.over { background: var(--accent-soft); }
+.batch-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
 .batch-row:last-child { border-bottom: 0; }
 .batch-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.batch-row .note { color: var(--muted); font-size: 12.5px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-row .note { margin: 0; color: var(--muted); font-size: 12.5px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .batch-row.error .note { color: var(--bad); }
 .area-bar .select { max-width: 240px; }
 
@@ -336,7 +336,7 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .engine-pop .lang-row .grow { text-align: start; }
 .engine-pop .lang-row .hint { white-space: nowrap; font-size: 12px; }
 .engine-pop .lang-row .btn { height: 26px; padding: 0 10px; }
-.hf-add { margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.hf-add { gap: 6px; }
 .hf-add label { display: block; margin-bottom: 8px; }
 .hf-row { display: flex; gap: 10px; align-items: center; }
 .hf-row .input { flex: 1; }
@@ -364,7 +364,6 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .range { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .range label { color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .range .input { min-width: 0; width: 215px; } .hint.bad { color: var(--bad); }
 @media (max-width: 1180px) { .usage > .w8, .usage > .w4 { grid-column: span 12; } }
-.watch h2 { margin: 0; font-size: 16px; }
 .tile { gap: 2px; padding: 16px 20px; }
 .tile .label { color: var(--muted); font-size: 13.5px; }
 .tile .value { font-size: 30px; font-weight: 700; letter-spacing: -0.6px; line-height: 1.25; }
@@ -395,8 +394,34 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .price-form .input { width: 80px; }
 
 /* Batch: watch a folder */
-.watch { display: flex; flex-direction: column; gap: 12px; margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--line); }
 .watch-row .grow { flex: 1; min-width: 240px; overflow-wrap: anywhere; }
 
 .addon { flex: 1; width: 100%; border: 0; background: var(--bg); }
 .fields .why { color: var(--warn); font-size: 13px; }
+
+/* Work pages (Batch, Compare): the work on the left, its choices on the right */
+.work { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; align-items: start; max-width: 1560px; }
+.work.tall { height: 100%; align-items: stretch; } .work.tall > .opts { align-self: start; }
+.stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.opts .select, .opts .pop-wrap, .opts .pop-wrap > .btn, .opts .field > .btn { width: 100%; }
+.opts .pop-wrap > .btn svg:last-child { margin-inline-start: auto; }
+.opts .pop { width: 100%; }
+.cmp-doc .stack { gap: 14px; } .cmp-doc .panel-head > div { min-width: 0; }
+.ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint .bad { color: var(--bad); }
+.opt-pop { width: 350px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border-radius: 8px; cursor: pointer; }
+.opt:hover { background: var(--panel-2); } .opt.off { opacity: 0.6; cursor: default; }
+.opt input { width: 16px; height: 16px; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+.opt span { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; } .opt b { font-weight: 400; } .opt small { color: var(--muted); font-size: 12.5px; }
+.find { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 16px; } .find .input { flex: 0 1 380px; min-width: 200px; }
+@media (max-width: 1050px) { .work, .work.tall { grid-template-columns: minmax(0, 1fr); height: auto; } .work.tall > .opts { align-self: auto; } .work > .opts { order: -1; } }
+
+/* pages of a long document */
+.pager .input { height: 30px; padding: 0 6px; text-align: center; }
+.input.pages { width: 128px; } .input.pages.bad { border-color: var(--bad); }
+.cmp-pages { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; } .cmp-pages .pager { margin: 0 0 0 -8px; }
+.reading { display: grid; gap: 8px; padding: 10px 14px 14px; }
+.unread { display: grid; gap: 6px; justify-items: start; padding: 18px 16px; } .unread .row { margin-top: 8px; }
+@media (max-width: 1400px) { .topbar > .select { width: 168px; } .input.pages { width: 124px; } .topbar { gap: 8px; padding-inline: 20px; } .file-chip { max-width: 210px; } }
+@media (max-width: 1400px) { .pane-head { gap: 6px; padding-inline: 12px; } .pane-head .tab { padding-inline: 9px; } .pane-head .tabs { margin-inline-start: 0 !important; } }

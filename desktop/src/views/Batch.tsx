@@ -21,6 +21,7 @@ export function Batch({ ctx }: { ctx: Ctx }) {
   const [format, setFormat] = useState<Format>("md");
   const [folder, setFolder] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [over, setOver] = useState(false);
   const stop = useRef(false);
 
   const add = (files: FileList | File[]) =>
@@ -75,53 +76,71 @@ export function Batch({ ctx }: { ctx: Ctx }) {
 
   const done = items.filter((i) => i.state === "done").length;
   const failed = items.filter((i) => i.state === "error").length;
-  const needFolder = inTauri() && !folder;
+  const left = items.length - done;
+  const blocked = !items.length ? "Add files first" : !left ? "All files are read" : !langs.length ? "Choose a language" : inTauri() && !folder ? "Choose where to save the results" : null;
+  const input = <input type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />;
 
   return (
     <>
       <div className="topbar">
         <h1>Batch</h1>
-        <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} />
-        <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} />
-        <select className="select" value={format} onChange={(e) => setFormat(e.target.value as Format)} title="Save each result as">
-          <option value="md">Markdown</option><option value="txt">Plain text</option>
-          <option value="json">JSON with boxes</option><option value="pdf">Searchable PDF</option>
-        </select>
-        {inTauri() && <button className="btn" onClick={pickFolder} title={folder ?? "Choose where the results go"}>
-          {folder ? `→ ${folder.split(/[\\/]/).pop()}` : "Choose output folder"}</button>}
+        <span className="hint">{items.length ? <>{items.length} file{items.length === 1 ? "" : "s"} · {done} done{failed > 0 && <> · <b className="bad">{failed} failed</b></>}</>
+          : "Read many files in one go"}</span>
         <div className="spacer" />
+        {!running && blocked && items.length > 0 && <span className="hint">{blocked}</span>}
         {running
           ? <button className="btn" onClick={() => { stop.current = true; }}><IconX /> Stop after this file</button>
-          : <button className="btn primary" disabled={!items.length || needFolder || !langs.length || done + failed === items.length && done === items.length}
-                    onClick={run}><IconPlay /> Read {items.length - done} file{items.length - done === 1 ? "" : "s"}</button>}
+          : <button className="btn primary" disabled={!!blocked} onClick={run}><IconPlay /> {left ? `Read ${left} file${left === 1 ? "" : "s"}` : "Read files"}</button>}
       </div>
       <div className="content">
-        <label className="drop batch-drop" onDragOver={(e) => e.preventDefault()}
-               onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files); }}>
-          <IconUpload size={22} />
-          <b>Add images and PDFs</b>
-          <span className="hint">Drop files here or click to choose. Each result is saved as its own file{folder ? ` in ${folder}` : ""}.</span>
-          <input type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
-        </label>
-        {items.length > 0 && (
-          <div className="batch-list">
-            <div className="batch-sum">
-              <b>{items.length}</b> files · <b>{done}</b> done{failed > 0 && <> · <b style={{ color: "var(--bad)" }}>{failed}</b> failed</>}
-              <div className="spacer" style={{ flex: 1 }} />
-              {!running && <button className="btn ghost" onClick={() => setItems([])}>Clear list</button>}
-            </div>
-            {items.map((it, i) => (
-              <div key={i} className={`batch-row ${it.state}`}>
-                <span className={`dot ${it.state === "done" ? "ok" : it.state === "error" ? "err" : it.state === "reading" ? "wait" : ""}`} />
-                <span className="name">{it.file.name}</span>
-                <span className="note" title={it.note}>{it.state === "reading" ? "reading …" : it.note ?? ""}</span>
-                {!running && it.state !== "reading" &&
-                  <button className="btn ghost" title="Remove" onClick={() => setItems((s) => s.filter((_, j) => j !== i))}><IconX /></button>}
+        <div className="work">
+          <div className="stack">
+            <section className="panel files" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+                     onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}>
+              <div className="panel-head"><h2>Files</h2>
+                {items.length > 0 && <div className="row">
+                  {!running && <button className="btn ghost" onClick={() => setItems([])}>Clear list</button>}
+                  <label className="btn" tabIndex={0}><IconUpload /> Add more{input}</label></div>}
               </div>
-            ))}
+              {running && <div className="bar" role="progressbar" aria-valuenow={done + failed} aria-valuemax={items.length}><i style={{ width: `${(100 * (done + failed)) / items.length}%` }} /></div>}
+              {items.length === 0 ? (
+                <label className={`drop batch-drop ${over ? "over" : ""}`}>
+                  <IconUpload size={26} />
+                  <b>Drop images and PDFs here</b>
+                  <span className="hint">or click to choose them. Each result is saved as its own file.</span>
+                  {input}
+                </label>
+              ) : (
+                <div className={`batch-rows ${over ? "over" : ""}`}>
+                  {items.map((it, i) => (
+                    <div key={i} className={`batch-row ${it.state}`}>
+                      <span className={`dot ${it.state === "done" ? "ok" : it.state === "error" ? "err" : it.state === "reading" ? "wait" : ""}`} />
+                      <span className="name">{it.file.name}</span>
+                      <span className="note" title={it.note}>{it.state === "reading" ? "reading …" : it.note ?? (it.state === "waiting" ? "waiting" : "")}</span>
+                      {!running && <button className="btn ghost" title={`Remove ${it.file.name}`} onClick={() => setItems((s) => s.filter((_, j) => j !== i))}><IconX /></button>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+            <WatchPanel ctx={ctx} engine={engine} langs={langs} format={format} />
           </div>
-        )}
-        <WatchPanel ctx={ctx} engine={engine} langs={langs} format={format} />
+          <aside className="panel opts">
+            <h2>How to read them</h2>
+            <div className="field"><label>Engine</label>
+              <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} /></div>
+            <div className="field"><label>Languages in the documents</label>
+              <LangPicker value={langs} onChange={(v) => { setLangs(v); saveLangs(v); }} /></div>
+            <div className="field"><label htmlFor="batch-format">Save each result as</label>
+              <select id="batch-format" className="select" value={format} onChange={(e) => setFormat(e.target.value as Format)}>
+                <option value="md">Markdown</option><option value="txt">Plain text</option>
+                <option value="json">JSON with boxes</option><option value="pdf">Searchable PDF</option>
+              </select></div>
+            {inTauri() && <div className="field"><label>Save the results in</label>
+              <button className="btn" onClick={pickFolder} title={folder ?? undefined}><span className="ellipsis">{folder ?? "Choose a folder"}</span></button></div>}
+            <span className="hint">The watched folder uses the same engine, languages and format, and keeps its results in a folder of its own.</span>
+          </aside>
+        </div>
       </div>
     </>
   );

@@ -63,7 +63,7 @@ def model(monkeypatch, tmp_path):
 
 def test_later_pages_are_asked_only_for_what_is_missing(model, monkeypatch):
     pages = [Image.new("RGB", (40, 30), c) for c in ("white", "grey", "black")]
-    monkeypatch.setattr("hibr.inputs.load_pages", lambda source, want: pages)
+    monkeypatch.setattr("hibr.inputs.open_pages", lambda source, want: pages)
     read = Result("x", ["en"], [Page(0, 40, 30, [Line("no date here")]), Page(1, 40, 30, [Line("Total 1,250.00", (1, 2, 3, 4))])])
     r = hibr.extract_fields("doc.pdf", ["date", "total"], read=read)
     assert model == [["date", "total"], ["total"]]  # and the third page not at all

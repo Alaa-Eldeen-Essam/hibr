@@ -22,3 +22,9 @@ desktop/src-tauri/gen/
 
 # Python bundled into the desktop app at build time (scripts/bundle_python.py)
 desktop/src-tauri/python/
+
+# Built by scripts/build_site.py when the website is published
+site/ocr-engines.html
+site/llms.txt
+site/llms-full.txt
+site/sitemap.xml

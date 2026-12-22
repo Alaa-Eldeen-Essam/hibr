@@ -29,7 +29,7 @@ from pydantic import BaseModel
 
 from . import __version__, config
 from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, NoEngine, UnsupportedLanguage
-from .inputs import load_pages
+from .inputs import change_pages, open_pages
 from .result import Line, Page, Result
 from .ocr import OCR, list_engines
 
@@ -69,13 +69,12 @@ def _http_error(e: Exception) -> HTTPException:
     return HTTPException(500, f"{type(e).__name__}: {e}")
 
 
-def _cleaned(images: list, clean: Optional[str]) -> list:
+def _cleaned(images, clean: Optional[str]):
     if not clean:
         return images
     from .preprocess import get as pipeline
 
-    run = pipeline(clean)
-    return [run(im) for im in images]
+    return change_pages(images, pipeline(clean))
 
 
 def _result_from_json(text: str) -> Result:
@@ -102,7 +101,16 @@ def _pages(spec: Optional[str]):
 
 
 async def _upload_bytes(file: UploadFile) -> bytes:
-    data = await file.read()
+    return _checked(await file.read())
+
+
+def _upload_now(file: UploadFile) -> bytes:
+    """The same, for the endpoints that run in a thread: the API answers other requests (the next page image) while
+    a long document is read."""
+    return _checked(file.file.read())
+
+
+def _checked(data: bytes) -> bytes:
     if not data:
         raise HTTPException(400, "empty file")
     if len(data) > MAX_UPLOAD:
@@ -618,7 +626,7 @@ def start_watch(req: WatchRequest, request: Request):
     files: list[dict] = []
 
     def read(f):
-        images = _cleaned(load_pages(f), req.clean)
+        images = _cleaned(open_pages(f), req.clean)
         reader, lock = _engine(req.engine, req.langs, "auto")
         with lock:
             reader.refine_numbers, reader.fix_digits, reader.layout, reader.keep_raw = False, True, False, False
@@ -711,20 +719,20 @@ def delete_key(provider: str):
 
 
 @app.post("/api/ocr")
-async def ocr(file: UploadFile = File(...),
-              engine: str = Form("auto"),
-              langs: str = Form("en"),
-              format: str = Form("json"),
-              pages: Optional[str] = Form(None),
-              refine_numbers: bool = Form(False),
-              fix_digits: bool = Form(True),
-              layout: bool = Form(False),
-              device: str = Form("auto"),
-              raw: bool = Form(False),
-              region: Optional[str] = Form(None),
-              prompt: Optional[str] = Form(None),
-              cache: bool = Form(True),
-              clean: Optional[str] = Form(None)):
+def ocr(file: UploadFile = File(...),
+        engine: str = Form("auto"),
+        langs: str = Form("en"),
+        format: str = Form("json"),
+        pages: Optional[str] = Form(None),
+        refine_numbers: bool = Form(False),
+        fix_digits: bool = Form(True),
+        layout: bool = Form(False),
+        device: str = Form("auto"),
+        raw: bool = Form(False),
+        region: Optional[str] = Form(None),
+        prompt: Optional[str] = Form(None),
+        cache: bool = Form(True),
+        clean: Optional[str] = Form(None)):
     """OCR an image or PDF. format: json (text + markdown + lines with boxes) | text | md | pdf (searchable).
     raw: also return each provider's own response in pages[].raw (cloud and server engines).
     region: "x1,y1,x2,y2" in page pixels (as in the boxes) to re-read one area of one page (pages=N).
@@ -732,9 +740,9 @@ async def ocr(file: UploadFile = File(...),
     default; see /api/prompts).
     cache: false reads again even when this page was read before with the same engine and settings.
     clean: clean each page up first ("basic": straighten and contrast); boxes are then in the cleaned page."""
-    data = await _upload_bytes(file)
+    data = _upload_now(file)
     try:
-        images = load_pages(data, _pages(pages))
+        images = open_pages(data, _pages(pages))
         images = _cleaned(images, clean)  # here, so a searchable PDF and a region re-read use the pages the boxes are on
         reader, lock = _engine(engine, langs, device)
         with lock:
@@ -779,16 +787,16 @@ async def ocr(file: UploadFile = File(...),
 
 
 @app.post("/api/pdf")
-async def pdf_from_result(file: UploadFile = File(...), result: str = Form(...), clean: Optional[str] = Form(None)):
+def pdf_from_result(file: UploadFile = File(...), result: str = Form(...), clean: Optional[str] = Form(None)):
     """A searchable PDF from a result you already have (for example after editing lines in the app): the text
     layer is your text, the pages are the uploaded file. Nothing is read again.
     clean: the clean-up the result was read with, so the pages match its boxes."""
-    data = await _upload_bytes(file)
+    data = _upload_now(file)
     res = _result_from_json(result)
     try:
         from .pdf import searchable_pdf
 
-        body = searchable_pdf(res, _cleaned(load_pages(data, [p.index for p in res.pages]), clean))
+        body = searchable_pdf(res, _cleaned(open_pages(data, [p.index for p in res.pages]), clean))
     except Exception as e:
         raise _http_error(e)
     stem = (file.filename or "document").rsplit(".", 1)[0]
@@ -859,28 +867,29 @@ def export_result(result: str = Form(...), format: str = Form(...), name: str = 
 
 
 @app.post("/api/preview")
-async def preview(file: UploadFile = File(...), max_pages: int = Form(20), width: int = Form(1200),
-                  clean: Optional[str] = Form(None)):
+def preview(file: UploadFile = File(...), max_pages: int = Form(20), width: int = Form(1200),
+            clean: Optional[str] = Form(None), pages: Optional[str] = Form(None)):
     """Page images for display (PNG, base64). OCR boxes are in the pixel space of `ocr_width` x `ocr_height`.
+    pages: which ones, e.g. "21-24" (default: the first `max_pages`). page_count is always the whole document's.
     clean: show the pages as that clean-up leaves them (the boxes of a read with `clean` are on those)."""
     import base64
     import io
 
-    data = await _upload_bytes(file)
+    data = _upload_now(file)
     try:
-        pages = load_pages(data)
-        shown = _cleaned(pages[:max_pages], clean)
+        images = open_pages(data, _pages(pages))
+        shown = _cleaned(images[:max_pages], clean)
     except Exception as e:
         raise _http_error(e)
     out = []
-    for img in shown:
+    for n, img in zip(shown.numbers, shown):
         small = img.copy()
         small.thumbnail((width, width * 4))
         buf = io.BytesIO()
         small.save(buf, format="PNG", optimize=True)
-        out.append({"width": small.width, "height": small.height, "ocr_width": img.width, "ocr_height": img.height,
+        out.append({"index": n, "width": small.width, "height": small.height, "ocr_width": img.width, "ocr_height": img.height,
                     "png": base64.b64encode(buf.getvalue()).decode()})
-    return {"page_count": len(pages), "pages": out}
+    return {"page_count": images.count, "pages": out}
 
 
 @app.post("/api/compare")
@@ -891,7 +900,7 @@ async def compare(file: UploadFile = File(...),
                   device: str = Form("auto")):
     data = await _upload_bytes(file)
     try:
-        images = load_pages(data, _pages(pages))
+        images = open_pages(data, _pages(pages))
     except Exception as e:
         raise _http_error(e)
     out = []

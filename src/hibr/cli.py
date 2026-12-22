@@ -337,9 +337,9 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         if ocr.auto_reason:
             err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
         with err.status(f"Reading with {ocr.name} ..."):
-            from .inputs import load_pages
+            from .inputs import open_pages
 
-            images = _cleaned(load_pages(file, _parse_pages(pages)), _take_clean(ocr))
+            images = _cleaned(open_pages(file, _parse_pages(pages)), _take_clean(ocr))
             result = ocr.read_images(images)
     except HibrError as e:
         _fail(str(e))
@@ -361,9 +361,9 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
     if fmt == "page" and len(result.pages) > 1:
         if not out:
             _fail("PAGE XML holds one page: give -o page.xml (one file per page) or --pages N")
-        for p in result.pages:
+        for i, p in enumerate(result.pages):
             target = out.with_name(f"{out.stem}.p{p.index + 1}{out.suffix or '.xml'}")
-            target.write_text(result.to_page_xml(p.index, file.name), encoding="utf-8")
+            target.write_text(result.to_page_xml(i, file.name), encoding="utf-8")
             err.print(f"[green]✓[/] {target}")
         return
     from .batch import render
@@ -393,7 +393,9 @@ def _take_clean(ocr):
 
 
 def _cleaned(images: list, clean) -> list:
-    return [clean(im) for im in images] if clean else images
+    from .inputs import change_pages
+
+    return change_pages(images, clean) if clean else images
 
 
 def _fallback_note(result) -> None:
@@ -462,7 +464,7 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
 
     from .errors import HibrError
-    from .inputs import load_pages
+    from .inputs import open_pages
     from .ocr import OCR
 
     from .batch import OUT_SUFFIX, inputs, is_done, target_for, write
@@ -492,7 +494,7 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
                 bar.advance(task)
                 continue
             try:
-                images = _cleaned(load_pages(f), clean)
+                images = _cleaned(open_pages(f), clean)
                 result = ocr.read_images(images)
                 if any(p.fallback for p in result.pages):
                     bar.console.print(f"[yellow]{f.relative_to(folder)}:[/] " + "; ".join(
@@ -521,7 +523,7 @@ def watch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
     """Read every image and PDF that arrives in a folder, until you press Ctrl+C. Files already read are skipped."""
     from .batch import OUT_SUFFIX, Watch, target_for
     from .errors import HibrError
-    from .inputs import load_pages
+    from .inputs import open_pages
 
     if fmt not in OUT_SUFFIX:
         _fail(f"--format must be one of {', '.join(OUT_SUFFIX)}")
@@ -533,7 +535,7 @@ def watch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
     pipeline = _take_clean(ocr)
 
     def read(f: Path):
-        images = _cleaned(load_pages(f), pipeline)
+        images = _cleaned(open_pages(f), pipeline)
         return ocr.read_images(images), images
 
     def on(f: Path, error: Optional[str]):

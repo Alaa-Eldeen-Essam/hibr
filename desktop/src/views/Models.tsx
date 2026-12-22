@@ -11,11 +11,18 @@ export function Models({ ctx }: { ctx: Ctx }) {
   const [openList, setOpenList] = useState<string | null>(null);
   const [hf, setHf] = useState("");
   const hfRepo = hfName(hf);
+  const [section, setSection] = useState("get");
+  const [find, setFind] = useState("");
   const [packs, setPacks] = useState<{ bundled: boolean; packs: PackStatus[] } | null>(null);
   useEffect(() => {  // again after a pack install: the engine restarts and the engine list changes
     api.packs().then(setPacks).catch(() => setPacks({ bundled: false, packs: [] }));
   }, [ctx.engines]);
   if (catalog === null) api.catalog().then(setCatalog).catch(() => setCatalog([]));
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = (catalog ?? []).filter((c) => {
+    const text = [c.name, c.note, c.description, c.hardware, ...(Array.isArray(c.langs) ? c.langs.map(langName) : [c.langs])].join(" ").toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
   const total = ctx.models.reduce((a, m) => a + m.size, 0);
 
   async function remove(name: string) {
@@ -34,8 +41,13 @@ export function Models({ ctx }: { ctx: Ctx }) {
         <span className="hint">{ctx.models.length} installed · {formatBytes(total)} · {ctx.home}</span>
       </div>
       <div className="content">
-        <div className="section-title"><h2>Installed</h2></div>
-        <table className="table">
+        <div className="settings">
+        <nav className="side-nav" aria-label="Models sections">
+          {([["get", "Get models", null], ["hf", "From Hugging Face", null], ["installed", "Installed", ctx.models.length], ...(packs?.packs.length ? [["packs", "Engine packs", `${packs.packs.filter((p) => p.installed).length} of ${packs.packs.length}`]] : [])] as [string, string, string | number | null][])
+            .map(([k, label, n]) => <button key={k} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined} onClick={() => setSection(k)}>{label}{n != null && <small>{n}</small>}</button>)}
+        </nav>
+        <div>
+        {section === "installed" && <table className="table">
           <thead><tr><th>Model</th><th>Engine</th><th>Size</th><th>Licence</th><th /></tr></thead>
           <tbody>
             {ctx.models.map((m) => (
@@ -51,14 +63,14 @@ export function Models({ ctx }: { ctx: Ctx }) {
                 </td>
               </tr>
             ))}
-            {!ctx.models.length && <tr><td colSpan={5} className="hint">No models yet. Pull one below.</td></tr>}
+            {!ctx.models.length && <tr><td colSpan={5} className="hint">No models yet. <button className="link accent" onClick={() => setSection("get")}>Get one</button></td></tr>}
           </tbody>
-        </table>
+        </table>}
 
-        {!!packs?.packs.length && (
+        {section === "packs" && packs && (
           <>
-            <div className="section-title"><h2>Engine packs</h2><span className="hint">The program an engine needs, installed once. Its size is shown before anything installs.</span></div>
-            <div className="catalog" style={{ marginBottom: 22 }}>
+            <p className="cards-note" style={{ marginBottom: 16 }}>The program an engine needs, installed once. Its size is shown before anything installs.</p>
+            <div className="catalog">
               {packs.packs.map((p) => (
                 <div key={p.pack} className="model-card">
                   <span className="name">{p.pack}</span>
@@ -73,20 +85,13 @@ export function Models({ ctx }: { ctx: Ctx }) {
           </>
         )}
 
-        <div className="section-title"><h2>Get more models</h2><span className="hint">Hibr shows every file and its size before anything downloads.</span></div>
-        <form className="hf-add" onSubmit={(e) => { e.preventDefault(); if (hfRepo) ctx.pull(`hf:${hfRepo}`); }}>
-          <label htmlFor="hf-repo"><b>Any OCR model from Hugging Face</b>
-            <span className="hint"> · a GGUF vision model: its repo has a model file and an mmproj file</span></label>
-          <div className="hf-row">
-            <input id="hf-repo" className="input" value={hf} onChange={(e) => setHf(e.target.value)} spellCheck={false}
-                   placeholder="org/repo or a huggingface.co link, e.g. prithivMLmods/Xiaomi-OCR-0-GGUF" />
-            <button className="btn" disabled={!hfRepo}>Pull</button>
-            <a className="link" href="https://huggingface.co/models?search=ocr%20gguf" target="_blank" rel="noreferrer"
-               onClick={(e) => { e.preventDefault(); openLink("https://huggingface.co/models?search=ocr%20gguf").catch(() => {}); }}>Find models</a>
-          </div>
-        </form>
+        {section === "get" && <>
+        <div className="find">
+          <input className="input" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search by name or language, e.g. Hindi" aria-label="Search models" />
+          <span className="hint">Hibr shows every file and its size before anything downloads.</span>
+        </div>
         <div className="catalog">
-          {(catalog ?? []).map((c) => {
+          {shown.map((c) => {
             const base = c.name.split(":")[0];
             const chosen = langFor[c.name] ?? [];
             const name = c.pick ? `${base}:${chosen.join(c.join || ",")}` : c.name;
@@ -133,6 +138,24 @@ export function Models({ ctx }: { ctx: Ctx }) {
               </div>
             );
           })}
+        </div>
+        {catalog === null && <div className="skeleton" style={{ width: "40%" }} />}
+        {catalog !== null && !shown.length && <p className="cards-note">Nothing matches “{find}”. Try another name or language, or <button className="link accent" onClick={() => setSection("hf")}>get a model from Hugging Face</button>.</p>}
+        </>}
+        {section === "hf" && <>
+        <form className="panel hf-add" onSubmit={(e) => { e.preventDefault(); if (hfRepo) ctx.pull(`hf:${hfRepo}`); }}>
+          <label htmlFor="hf-repo"><b>Any OCR model from Hugging Face</b>
+            <span className="hint"> · a GGUF vision model: its repo has a model file and an mmproj file</span></label>
+          <div className="hf-row">
+            <input id="hf-repo" className="input" value={hf} onChange={(e) => setHf(e.target.value)} spellCheck={false}
+                   placeholder="org/repo or a huggingface.co link, e.g. prithivMLmods/Xiaomi-OCR-0-GGUF" />
+            <button className="btn" disabled={!hfRepo}>Pull</button>
+            <a className="link" href="https://huggingface.co/models?search=ocr%20gguf" target="_blank" rel="noreferrer"
+               onClick={(e) => { e.preventDefault(); openLink("https://huggingface.co/models?search=ocr%20gguf").catch(() => {}); }}>Find models</a>
+          </div>
+        </form>
+        </>}
+        </div>
         </div>
       </div>
     </>

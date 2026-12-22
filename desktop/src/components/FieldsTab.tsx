@@ -84,7 +84,7 @@ export function FieldsTab({ ctx, file, result, langs, clean, onShow }: {
                       {f.problem ? <span className="badge warn" title={f.problem}>check this</span>
                         : f.found === false ? <span className="badge warn" title="The text on the page, as OCR read it, does not contain this value">check this</span>
                         : f.found ? <span className="badge good" title="The same text is printed on the page. Check it is the one you meant">on the page</span> : null}
-                      {f.page != null && got.pageCount > 1 && <span className="badge">page {f.page + 1}</span>}
+                      {f.page != null && (got.pageCount > 1 || f.page > 0) && <span className="badge">page {f.page + 1}</span>}
                     </td>
                   </tr>
                 );

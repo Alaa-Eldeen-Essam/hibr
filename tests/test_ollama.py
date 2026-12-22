@@ -11,6 +11,7 @@ from hibr.engines import cloud
 from hibr.errors import HibrError
 
 PULLED: list[str] = []
+MODELS: list[str] | None = ["llava:7b", "llama3:8b"]
 
 
 class FakeOllama(http.server.BaseHTTPRequestHandler):
@@ -28,7 +29,7 @@ class FakeOllama(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/v1/models":
-            self._send(json.dumps({"data": [{"id": "llava:7b"}, {"id": "llama3:8b"}]}).encode())
+            self._send(json.dumps({"data": MODELS and [{"id": m} for m in MODELS]}).encode())
         elif self.path == "/api/version":
             self._send(b'{"version": "0.30.0"}')
         else:
@@ -43,6 +44,8 @@ class FakeOllama(http.server.BaseHTTPRequestHandler):
             PULLED.append(body["model"])
             if body["model"] == "nope":
                 lines = [{"status": "pulling manifest"}, {"error": "pull model manifest: file does not exist"}]
+            elif body["model"] == "too-new":
+                lines = [{"error": "pull model manifest: 412: \nThe model you are attempting to pull requires a newer version of Ollama.\n"}]
             else:
                 lines = [{"status": "pulling manifest"},
                          {"status": "pulling 1a2b", "digest": "sha256:1a2b", "total": 2000, "completed": 1000},
@@ -71,6 +74,17 @@ def test_ollama_models_say_which_read_images(ollama):
     assert info["vision"] == {"llava:7b": True, "llama3:8b": False}
 
 
+def test_an_ollama_without_models_is_connected(ollama, monkeypatch):
+    monkeypatch.setitem(globals(), "MODELS", None)  # Ollama then answers {"data": null}
+    info = cloud.server_models()
+    assert info["reachable"] and info["ollama"] and info["models"] == []
+
+
+def test_a_model_that_needs_a_newer_ollama_says_so(ollama):
+    with pytest.raises(HibrError, match="too-new needs a newer Ollama than yours"):
+        list(cloud.pull_server_model("too-new"))
+
+
 def test_pull_streams_progress_and_reports_errors(ollama):
     events = list(cloud.pull_server_model("glm-ocr"))
     assert PULLED == ["glm-ocr"]
@@ -89,7 +103,7 @@ def test_pull_api_streams_and_fails_cleanly_without_ollama(ollama, monkeypatch):
     r = client.post("/api/server/pull", json={"model": "glm-ocr"})
     lines = [json.loads(x) for x in r.text.splitlines()]
     assert r.status_code == 200 and lines[-1] == {"status": "success"}
-    assert client.get("/api/server/suggestions").json()[0]["model"] == "glm-ocr"
+    assert client.get("/api/server/suggestions").json()[0]["model"] == "glm-ocr:q8_0"
 
     monkeypatch.setenv("HIBR_SERVER_URL", "http://127.0.0.1:9/v1")  # nothing listens there: not Ollama
     r = client.post("/api/server/pull", json={"model": "glm-ocr"})

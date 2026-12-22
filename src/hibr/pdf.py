@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import zlib
 from pathlib import Path
 
 from PIL import Image
@@ -121,13 +122,27 @@ def _draw_words(text, pdf, font: str, row: str, x1: float, x2: float, base: floa
         acc += content_w
 
 
+def _stored(image: Image.Image):
+    """What to put in the PDF for a page image. The grain of a scan or photo does not compress without loss (a scanned
+    A4 page: about 3 MB), so those pages are stored as JPEG. Clean pages compress well and stay exactly as they are."""
+    middle = image.crop((0, image.height // 2 - 100, image.width, image.height // 2 + 100)).tobytes()
+    if len(zlib.compress(middle, 1)) < len(middle) / 12:
+        return image
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", quality=80, dpi=(200, 200))
+    buf.seek(0)
+    return buf
+
+
 def searchable_pdf(result: Result, images: list[Image.Image], dpi: int = 200) -> bytes:
     try:
+        from reportlab import rl_config
         from reportlab.lib.utils import ImageReader
         from reportlab.pdfgen import canvas
     except ImportError as e:
         raise HibrError("Searchable PDF needs reportlab: pip install hibr[pdf]") from e
 
+    rl_config.useA85 = 0  # plain bytes: smaller files, written several times faster
     font = _font()
     buf = io.BytesIO()
     pdf = canvas.Canvas(buf)
@@ -135,7 +150,9 @@ def searchable_pdf(result: Result, images: list[Image.Image], dpi: int = 200) ->
     for page, image in zip(result.pages, images):
         w, h = image.width * scale, image.height * scale
         pdf.setPageSize((w, h))
-        pdf.drawImage(ImageReader(image), 0, 0, w, h)
+        picture = ImageReader(_stored(image))
+        pdf.drawImage(picture, 0, 0, w, h)
+        picture._data = picture._image = None  # reportlab keeps the reader, and with it the whole decoded page
         text = pdf.beginText()
         text.setTextRenderMode(3)  # invisible
         unboxed_y = h - 12

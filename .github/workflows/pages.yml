@@ -3,7 +3,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/screenshots/**, .github/workflows/pages.yml]
+    paths: [site/**, docs/**, README.md, scripts/build_site.py, .github/workflows/pages.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,7 @@ jobs:
       - run: |
           cp docs/screenshots/*.png site/
           cp assets/logo/png/hibr-icon-128.png site/icon.png
+          python3 scripts/build_site.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

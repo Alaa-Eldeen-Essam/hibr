@@ -8,7 +8,7 @@ from . import languages
 from .engines import ENGINES, Engine, auto_order
 from .errors import HibrError, NoEngine
 from .isolation import make_engine
-from .inputs import Source, load_pages
+from .inputs import Source, open_pages
 from .postprocess.digits import RefineOptions, normalize_page, refine_numeric_lines
 from .result import Page, Result
 
@@ -86,7 +86,7 @@ class OCR:
         return self.engine.name
 
     def read(self, source: Source, pages: Iterable[int] | None = None) -> Result:
-        return self.read_images(load_pages(source, pages))
+        return self.read_images(open_pages(source, pages))
 
     def _use_prompt(self) -> None:
         """The prompt for this read: the one given to OCR(), else the user's saved one, else the default. Read
@@ -100,13 +100,14 @@ class OCR:
             or default
 
     def read_images(self, images: list) -> Result:
-        """OCR already-loaded page images (PIL). `read()` is load_pages() + this."""
+        """OCR page images (a list of PIL images, or open_pages()). `read()` is open_pages() + this."""
         from . import cache, usage
 
         self._use_prompt()
         result = Result(engine=self.engine.name, languages=self.langs)
         use_cache = self.cache and not self.keep_raw and cache.enabled()
-        for i, image in enumerate(images):
+        numbers = getattr(images, "numbers", None) or range(len(images))  # which pages of the document these are
+        for i, image in zip(numbers, images):
             k = cache.key(image, self._cache_settings()) if use_cache else None
             if k and (hit := cache.get(k, i)):
                 usage.record(self.engine, cached=True)

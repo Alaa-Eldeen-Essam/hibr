@@ -238,15 +238,15 @@ def extract(source, names, langs="en", engine: str = "auto", pages=None, *, clea
 
     find: look every value up in an OCR read of its page (`read`, or a new one with the best installed engine)."""
     from . import __version__, cache, languages
-    from .inputs import load_pages
+    from .inputs import change_pages, open_pages
 
     names = clean_names(names)
     pages = list(pages) if pages is not None else None
-    images = load_pages(source, pages)
+    images = open_pages(source, pages)
     if clean:
         from .preprocess import get as pipeline
 
-        images = [pipeline(clean)(im) for im in images]
+        images = change_pages(images, pipeline(clean))
     model = _engine(engine, langs)
     full = model.name + (f":{model.variant}" if model.variant else "")
     out = Fields(engine=full, fields={n: FieldValue() for n in names})

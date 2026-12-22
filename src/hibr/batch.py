@@ -29,8 +29,8 @@ def write(result, images: list, target: Path, fmt: str, name: str) -> None:
         target.write_bytes(searchable_pdf(result, images))
     elif fmt == "page" and len(result.pages) > 1:
         stem = target.name.removesuffix(OUT_SUFFIX["page"])
-        for p in result.pages:
-            target.with_name(f"{stem}.p{p.index + 1}.page.xml").write_text(result.to_page_xml(p.index, name), encoding="utf-8")
+        for i, p in enumerate(result.pages):
+            target.with_name(f"{stem}.p{p.index + 1}.page.xml").write_text(result.to_page_xml(i, name), encoding="utf-8")
     else:
         target.write_text(render(result, fmt, name), encoding="utf-8")
 

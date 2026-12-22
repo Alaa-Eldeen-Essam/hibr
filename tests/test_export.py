@@ -67,7 +67,7 @@ def test_api_formats(monkeypatch, tmp_path):
 
     monkeypatch.setenv("HIBR_HOME", str(tmp_path))
     monkeypatch.setattr(srv, "_engine", lambda *a: (Reader(), __import__("threading").Lock()))
-    monkeypatch.setattr(srv, "load_pages", lambda data, pages: [None, None])
+    monkeypatch.setattr(srv, "open_pages", lambda data, pages: [None, None])
     client = TestClient(srv.app)
     send = lambda fmt: client.post("/api/ocr", files={"file": ("s.png", b"x")}, data={"format": fmt})  # noqa: E731
     assert "ocr_page" in send("hocr").text and send("alto").headers["content-type"].startswith("application/xml")

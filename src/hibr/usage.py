@@ -43,7 +43,15 @@ PRICES: dict[str, dict[str, tuple[float, float]]] = {
         "claude-sonnet-5-5": (2, 10), "claude-sonnet-5": (2, 10), "claude-sonnet-4-6": (3, 15),
         "claude-haiku-5-5": (0.1, 0.5), "claude-haiku-4-5": (1, 5)},
     "groq": {"qwen/qwen3.8-27b": (0.8, 4)},  # console.groq.com/docs/models
+    "mistral": {  # mistral.ai/pricing/api; the names are on each model's page at docs.mistral.ai/models
+        "mistral-large": (0.7, 2.1), "mistral-large-4-0": (0.7, 2.1), "mistral-small-latest": (0.15, 0.6), "mistral-small-2603": (0.15, 0.6),
+        "mistral-5-flash": (0.21, 0.6), "mistral-5-0-flash": (0.21, 0.6), "mistral-5-nano": (0.105, 0.3), "mistral-5-0-nano": (0.105, 0.3),
+        "ministral-14b-latest": (0.2, 0.2), "ministral-14b-2512": (0.2, 0.2), "ministral-8b-latest": (0.15, 0.15),
+        "ministral-8b-2512": (0.15, 0.15), "ministral-3b-latest": (0.1, 0.1), "ministral-3b-2512": (0.1, 0.1)},
 }
+#: The same for models billed by the page: USD per page.
+PAGE_PRICES: dict[str, dict[str, float]] = {
+    "mistral": {"mistral-ocr-latest": 0.004, "mistral-ocr-4-1": 0.004, "mistral-ocr-4": 0.004, "mistral-ocr-2512": 0.002}}
 GOOGLE_VISION_FREE, GOOGLE_VISION_PAGE = 1000, 0.0015  # cloud.google.com/vision/pricing: pages free a month, then each
 
 MONTH = r"\d{4}-(0[1-9]|1[0-2])"
@@ -99,6 +107,8 @@ def price(provider: str, model: str | None) -> dict | None:
         return {"page": 0.0}  # Hibr uses its free plan
     if provider == "google-vision":
         return {"page": GOOGLE_VISION_PAGE}
+    if page := PAGE_PRICES.get(provider, {}).get(model or ""):
+        return {"page": page}
     known = PRICES.get(provider, {}).get(model or "")
     return {"input": known[0], "output": known[1]} if known else None
 
