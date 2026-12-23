@@ -263,6 +263,8 @@ file. Without a terminal to ask in, it prints the `hibr pull` commands instead.
 
 ## MCP server (AI assistants and agents)
 
+<!-- mcp-name: io.github.Alaa-Eldeen-Essam/hibr -->
+
 `hibr mcp` lets an AI assistant or agent (Claude Desktop, Claude Code, Cursor, VS Code and any other MCP client) read
 documents on your computer through Hibr. Install it with `pip install "hibr[mcp]"`, then add it to your client's MCP
 settings:
@@ -280,6 +282,9 @@ settings:
 
 Pages stay on your computer: cloud engines are hidden from the agent unless you start it with `hibr mcp --allow-cloud`.
 `--root <folder>` (repeatable) limits which files it may read. Engines stay loaded between calls.
+
+Setup for each client, step by step: [https://alaa-eldeen-essam.github.io/hibr/ocr-mcp-server.html](https://alaa-eldeen-essam.github.io/hibr/ocr-mcp-server.html). With [uv](https://docs.astral.sh/uv/) you
+can start it without installing: `uvx --from "hibr[mcp]" hibr mcp`.
 
 ## Cloud costs
 
@@ -570,7 +575,8 @@ classic OCR engines (Tesseract, PaddleOCR, EasyOCR) and OCR vision models (GLM-O
 
 It depends on the document. In [our benchmark](#benchmark), PaddleOCR led on English, Chinese and Japanese forms, Surya was
 the best local engine on English handwriting and Russian print, Nuqta led on Arabic, and Tesseract needs the least from the computer.
-`hibr compare page.png -m tesseract,surya,paddle` shows them on your own page, which tells you more than any ranking.
+`hibr compare page.png -m tesseract,surya,paddle` shows them on your own page, which tells you more than any ranking
+([how to compare OCR engines on your own computer](https://alaa-eldeen-essam.github.io/hibr/compare-ocr-engines.html)).
 
 ### Which OCR engines and providers can I use?
 

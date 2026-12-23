@@ -870,7 +870,8 @@ def mcp(allow_cloud: bool = typer.Option(False, "--allow-cloud", help="Let the a
         root: Optional[list[Path]] = typer.Option(None, "--root", help="Only read files inside this folder (repeatable)")):
     """Run Hibr as an MCP server (stdio) so AI assistants and agents can read documents on this computer.
 
-    Add it to your MCP client as the command `hibr mcp`. Tools: read_document, find_text, list_engines."""
+    Add it to your MCP client as the command `hibr mcp`. Tools: read_document, find_text, extract_fields,
+    list_engines."""
     from .errors import HibrError
     from .mcp_server import build
 

@@ -146,7 +146,8 @@
   DeepSeek-OCR, dots.ocr, LightOnOCR, MiniCPM-OCR, Qianfan-OCR, Typhoon OCR, Nuqta, or any GGUF vision model from
   Hugging Face. Your own Ollama or OpenAI-compatible server works too.</p>
 <p>Cloud (with your own key): Gemini, Claude, OpenAI, Mistral OCR, OpenRouter, Groq, Google Cloud Vision, OCR.space.</p>
-<p><a href="ocr-engines.html">All engines and cloud providers compared</a>: what each is good at, its licence and measured accuracy.</p>
+<p><a href="ocr-engines.html">All engines and cloud providers compared</a>: what each is good at, its licence and measured accuracy.
+  <a href="compare-ocr-engines.html">Compare OCR engines on your own computer</a>: how to run several on one page, and which to try first.</p>
 
 <h2 id="start">Five ways to use it</h2>
 <div class="grid">
@@ -154,7 +155,7 @@
   <div class="card"><h3>Command line</h3><p><code>hibr pull</code>, <code>hibr run</code>, <code>hibr compare</code>, the way you use Ollama.</p></div>
   <div class="card"><h3>REST API</h3><p><code>hibr serve</code> answers on your own computer, with interactive docs.</p></div>
   <div class="card"><h3>Python library</h3><p><code>OCR("auto", langs="ja").read("scan.pdf")</code> gives text, Markdown or JSON with boxes.</p></div>
-  <div class="card"><h3>AI agents</h3><p><code>hibr mcp</code> lets your AI assistant read documents on your computer and point to where it found an answer.</p></div>
+  <div class="card"><h3>AI agents</h3><p><code>hibr mcp</code> lets your AI assistant read documents on your computer and point to where it found an answer. <a href="ocr-mcp-server.html">Set up the OCR MCP server</a></p></div>
 </div>
 <pre><code>pip install "hibr[server,pdf]"
 hibr catalog                                    # what can be pulled

@@ -18,3 +18,19 @@ def test_site_is_built_from_the_readme(tmp_path):
     engines = (tmp_path / "ocr-engines.html").read_text(encoding="utf-8")
     assert "<code>tesseract</code>" in engines and "<code>gemini</code>" in engines and "**" not in engines
     assert "](" not in engines and "llms-full.txt" in (tmp_path / "llms.txt").read_text(encoding="utf-8")
+    compare = (tmp_path / "compare-ocr-engines.html").read_text(encoding="utf-8")
+    assert "<td>English forms</td><td><code>paddle</code>" in compare and "gemini</code> (" not in compare
+    mcp = (tmp_path / "ocr-mcp-server.html").read_text(encoding="utf-8")
+    assert all(f"<code>{t}</code>" in mcp for t in ("read_document", "find_text", "extract_fields", "list_engines"))
+    sitemap = (tmp_path / "sitemap.xml").read_text(encoding="utf-8")
+    for name in ("ocr-engines", "compare-ocr-engines", "ocr-mcp-server"):
+        page = (tmp_path / f"{name}.html").read_text(encoding="utf-8")
+        assert f"{name}.html</loc>" in sitemap and page.count("<h1") == 1 and "**" not in page and "](" not in page
+
+
+def test_registry_listing_matches_the_package():
+    listing = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    version = re.search(r'^version = "(.+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)[1]
+    assert listing["version"] == listing["packages"][0]["version"] == version
+    assert f"<!-- mcp-name: {listing['name']} -->" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert len(listing["description"]) <= 100

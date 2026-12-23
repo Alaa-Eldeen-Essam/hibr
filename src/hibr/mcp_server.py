@@ -15,6 +15,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from . import __version__
 from .errors import HibrError
 from .inputs import parse_pages
 
@@ -93,6 +94,7 @@ def build(allow_cloud: bool = False, roots: list[Path] | None = None):
     mcp = MCPServer(
         "hibr",
         title="Hibr OCR",
+        version=__version__,
         instructions=("Reads documents (images and PDFs) on this computer with local OCR engines. read_document returns "
                       "the text and every line with its pixel box; find_text says on which page and where a word or "
                       "number is; extract_fields picks out named fields. Give the document's languages as codes, e.g. 'en' or 'fr,en'."),
