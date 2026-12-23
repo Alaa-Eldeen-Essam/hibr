@@ -17,7 +17,7 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/hibr.gif" alt="Photo in, text out: a paragraph on a handwritten page from Alexander Graham Bell's 1876 lab notebook is turned line by line into typed text next to it, then copied. Read offline by Hibr OCR" width="900"></p>
 
-<p align="center"><a href="https://youtu.be/Gw3_e3u_kMw"><b>▶ Watch the 6-minute walkthrough</b></a>: install, pick engines, read, fix, save and compare.</p>
+<p align="center"><a href="https://youtu.be/veR9GGnq6QQ"><b>▶ Watch the 6-minute walkthrough</b></a>: install, read, fix, get named fields, compare and watch a folder. Or see it <a href="https://youtu.be/jcxuG_A5rEQ">in 60 seconds</a>.</p>
 
 **Hibr is like Ollama, but for OCR**:¹ pull an OCR model, run it on your own computer, offline, and compare it with
 others. One interface for 25+ OCR engines and models: 17 local (Tesseract, PaddleOCR, EasyOCR, RapidOCR, docTR, Surya,

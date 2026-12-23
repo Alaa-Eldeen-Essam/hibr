@@ -16,8 +16,8 @@ export function Models({ ctx }: { ctx: Ctx }) {
   const [packs, setPacks] = useState<{ bundled: boolean; packs: PackStatus[] } | null>(null);
   useEffect(() => {  // again after a pack install: the engine restarts and the engine list changes
     api.packs().then(setPacks).catch(() => setPacks({ bundled: false, packs: [] }));
+    api.catalog().then(setCatalog).catch(() => {});  // not up yet: asked again when the engine list arrives
   }, [ctx.engines]);
-  if (catalog === null) api.catalog().then(setCatalog).catch(() => setCatalog([]));
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (catalog ?? []).filter((c) => {
     const text = [c.name, c.note, c.description, c.hardware, ...(Array.isArray(c.langs) ? c.langs.map(langName) : [c.langs])].join(" ").toLowerCase();

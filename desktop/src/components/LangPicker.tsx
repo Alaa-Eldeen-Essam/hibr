@@ -1,3 +1,4 @@
+import { fitPop } from "./fitPop";
 import { useEffect, useRef, useState } from "react";
 import { LANGUAGES, langName, langRows } from "../languages";
 import { IconChevron, IconGlobe } from "./icons";
@@ -39,7 +40,7 @@ export function LangPicker({ value, onChange, allowed, single, placeholder = "La
         <IconChevron />
       </button>
       {open && (
-        <div className="pop">
+        <div className="pop" ref={fitPop}>
           <input className="input" autoFocus placeholder="Search, or type a code (e.g. sv)" value={q} onChange={(e) => setQ(e.target.value)} />
           {custom && (
             <div className="lang-row" onClick={() => { toggle(custom); setQ(""); }}>

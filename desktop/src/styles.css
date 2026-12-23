@@ -421,7 +421,7 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .pager .input { height: 30px; padding: 0 6px; text-align: center; }
 .input.pages { width: 128px; } .input.pages.bad { border-color: var(--bad); }
 .cmp-pages { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; } .cmp-pages .pager { margin: 0 0 0 -8px; }
-.reading { display: grid; gap: 8px; padding: 10px 14px 14px; }
+.pane-body > .reading { display: grid; gap: 8px; padding: 10px 14px 14px; }
 .unread { display: grid; gap: 6px; justify-items: start; padding: 18px 16px; } .unread .row { margin-top: 8px; }
 @media (max-width: 1400px) { .topbar > .select { width: 168px; } .input.pages { width: 124px; } .topbar { gap: 8px; padding-inline: 20px; } .file-chip { max-width: 210px; } }
 @media (max-width: 1400px) { .pane-head { gap: 6px; padding-inline: 12px; } .pane-head .tab { padding-inline: 9px; } .pane-head .tabs { margin-inline-start: 0 !important; } }

@@ -1,3 +1,4 @@
+import { fitPop } from "./fitPop";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type EngineInfo } from "../api";
 
@@ -40,7 +41,7 @@ export function PromptButton({ engine, engines, toast }: { engine: string; engin
         Prompt{saved ? " ·  yours" : ""}
       </button>
       {open && (
-        <div className="pop prompt-pop">
+        <div className="pop prompt-pop" ref={fitPop}>
           <textarea className="input" rows={7} value={text} onChange={(e) => setText(e.target.value)}
                     placeholder="(none: the model reads the image alone)" />
           <div className="hint" style={{ padding: "6px 2px" }}>

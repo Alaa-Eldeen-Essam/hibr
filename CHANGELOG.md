@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- New walkthrough video of the current app (https://youtu.be/veR9GGnq6QQ) and a 60-second one (https://youtu.be/jcxuG_A5rEQ).
+
+Fixed in the app:
+
+- Menus such as Options and the language list no longer run off the right edge of a narrow window.
+- A file's row in Batch keeps its layout while the file is being read.
+- The Models page fills in when it was opened before the engine had started.
+
 ## 0.10.1 (23 Dec 2026)
 
 - Two new website pages: [compare OCR engines on your own computer](https://alaa-eldeen-essam.github.io/hibr/compare-ocr-engines.html) and

@@ -1,3 +1,4 @@
+import { fitPop } from "../components/fitPop";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, cloudConsent, rebuild, saveFile, type BBox, type EngineInfo, type Line, type OcrResult, type Preview, type PreviewPage } from "../api";
 import { DropZone, sampleFile, ACCEPT } from "../components/DropZone";
@@ -611,7 +612,7 @@ function OptionsMenu({ on, children }: { on: number; children: ReactNode }) {
   return (
     <div className="pop-wrap" ref={ref}>
       <button className={`btn ${on ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>Options{on > 0 && ` · ${on} on`} <IconChevron /></button>
-      {open && <div className="pop opt-pop">{children}</div>}
+      {open && <div className="pop opt-pop" ref={fitPop}>{children}</div>}
     </div>
   );
 }
