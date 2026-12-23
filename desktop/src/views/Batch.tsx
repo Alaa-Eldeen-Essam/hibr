@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { saveLangs, savedLangs } from "../languages";
 import { api, ApiError, cloudConsent, inTauri, native, saveFile } from "../api";
 import { ACCEPT } from "../components/DropZone";
@@ -12,9 +12,18 @@ type Format = "md" | "txt" | "json" | "pdf";
 const EXT: Record<Format, string> = { md: "md", txt: "txt", json: "json", pdf: "ocr.pdf" };
 interface Item { file: File; state: "waiting" | "reading" | "done" | "error"; note?: string }
 
+/** The name of a file's result, without its ending. Files that would share one keep their own ending (scan.pdf and
+ *  scan.png), and files with the very same name get a number, so no result replaces another. */
+function resultName(names: string[], i: number): string {
+  const stem = (n: string) => n.replace(/\.[^.]+$/, "").toLowerCase();
+  if (names.filter((n) => stem(n) === stem(names[i])).length === 1) return names[i].replace(/\.[^.]+$/, "");
+  const before = names.slice(0, i).filter((n) => n.toLowerCase() === names[i].toLowerCase()).length;
+  return before ? `${names[i]} (${before + 1})` : names[i];
+}
+
 /** Read many files with one engine and save each result next to the others in one folder. Files go through the
  *  same /api/ocr call as the Read view; the engine never reads or writes folders by path. */
-export function Batch({ ctx }: { ctx: Ctx }) {
+export function Batch({ ctx, active }: { ctx: Ctx; active: boolean }) {
   const [items, setItems] = useState<Item[]>([]);
   const [engine, setEngine] = useState("auto");
   const [langs, setLangs] = useState<string[]>(savedLangs);
@@ -22,11 +31,14 @@ export function Batch({ ctx }: { ctx: Ctx }) {
   const [folder, setFolder] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [over, setOver] = useState(false);
+  useEffect(() => { if (active && !running) setLangs(savedLangs()); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps -- chosen on another page
   const stop = useRef(false);
 
-  const add = (files: FileList | File[]) =>
-    setItems((old) => [...old, ...[...files].filter((f) => !old.some((o) => o.file.name === f.name && o.file.size === f.size))
+  const add = (files: FileList | File[]) => {
+    const picked = [...files];  // now: the browser empties its list before React asks for the new state
+    setItems((old) => [...old, ...picked.filter((f) => !old.some((o) => o.file.name === f.name && o.file.size === f.size && o.file.lastModified === f.lastModified))
       .map((file) => ({ file, state: "waiting" as const }))]);
+  };
 
   async function pickFolder() {
     const { open } = await import("@tauri-apps/plugin-dialog");
@@ -53,7 +65,7 @@ export function Batch({ ctx }: { ctx: Ctx }) {
       if (items[i].state === "done") continue;
       setItems((s) => s.map((it, j) => (j === i ? { ...it, state: "reading", note: undefined } : it)));
       const { file } = items[i];
-      const stem = file.name.replace(/\.[^.]+$/, "");
+      const stem = resultName(items.map((it) => it.file.name), i);
       try {
         const t = performance.now();
         let blob: Blob;

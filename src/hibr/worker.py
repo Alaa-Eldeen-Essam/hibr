@@ -50,9 +50,14 @@ def _handle(request: dict, engines: dict, registry: dict, isolation):
         engine = engines[request["id"]]
         if request.get("prompt") is not None:
             engine.prompt = request["prompt"]
+        if request.get("llama_url"):
+            engine.llama_url = request["llama_url"]
         engine.last_raw = None
         lines = engine.read_image(isolation.decode(request["image"]))
         return {"lines": lines, "raw": engine.last_raw}
+    if op == "close":
+        engines.pop(request["id"], None)
+        return None
     if op == "call":
         module, _, name = request["func"].partition(":")
         fn = __import__(module, fromlist=["_"])

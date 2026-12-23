@@ -136,9 +136,24 @@ PAGE_SETS = {"hindawi", "funsd", "xfund_zh", "xfund_ja", *HARD}
 CLOUD_LIMIT = 30
 
 
-def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None, clean: str | None = None):
+def save(path: Path, data: dict):
+    """Write next to the file, then swap, so stopping at any moment never leaves half a file."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    for attempt in range(50):
+        try:
+            return tmp.replace(path)
+        except PermissionError:  # Windows: another program is reading the file right now
+            time.sleep(0.1)
+    tmp.replace(path)
+
+
+def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None, clean: str | None = None,
+        sets: list[str] | None = None):
     results = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
     for name, spec in SETS.items():
+        if sets and name not in sets:
+            continue
         if not (data / name).exists():
             print(f"{name}: no data in {data / name}, skipped")
             continue
@@ -156,10 +171,13 @@ def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None, cl
                 ocr.read_images([items[0][0]])  # warm-up: load models before timing
             except Exception as e:  # an engine that cannot start is reported, the run goes on
                 results[key] = {"error": f"{type(e).__name__}: {str(e).splitlines()[0][:80] if str(e) else ''}"}
-                out.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+                save(out, results)
                 continue
-            scores, times, failed = [], [], 0
-            for img, ref in items:
+            part = out.with_suffix(".part.json")  # the items already read, so a stopped run continues at the next one
+            kept = json.loads(part.read_text(encoding="utf-8")) if part.exists() else {}
+            kept = kept if kept.get("key") == key and kept.get("n") == len(items) else {}
+            scores, times, failed = kept.get("scores", []), kept.get("times", []), kept.get("failed", 0)
+            for img, ref in items[len(times):]:
                 hyp, t = "", time.perf_counter()
                 for attempt in range(4 if cloud else 1):
                     try:
@@ -186,6 +204,7 @@ def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None, cl
                     scores.append((char_f1(ref_n, hyp_n),))
                 else:
                     scores.append((word_f1(ref_n, hyp_n),))
+                save(part, {"key": key, "n": len(items), "scores": scores, "times": times, "failed": failed})
             cols = list(zip(*scores))
             metric = ({"cer": statistics.mean(cols[0]), "wer": statistics.mean(cols[1]),
                        "cer_nodiac": statistics.mean(cols[2])} if spec["kind"] == "ar"
@@ -194,7 +213,8 @@ def run(data: Path, out: Path, limit: dict[str, int], only: list[str] | None, cl
                       else {"word_f1": statistics.mean(cols[0])})
             results[key] = {"n": len(items), "median_s": round(statistics.median(times), 2), "failed": failed, **metric}
             print(key, results[key], flush=True)
-            out.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+            save(out, results)
+            part.unlink(missing_ok=True)
     return results
 
 
@@ -267,10 +287,11 @@ if __name__ == "__main__":
     ap.add_argument("--pages", type=int, default=50, help="pages per page-level set (hindawi, funsd, xfund_*)")
     ap.add_argument("--lines", type=int, default=100, help="lines per line-level set")
     ap.add_argument("--engines", nargs="*")
+    ap.add_argument("--sets", nargs="*", choices=list(SETS), help="only these test sets (default: all)")
     ap.add_argument("--clean", help="clean pages up first (e.g. basic); results are stored as <set>/<engine>+<clean>")
     a = ap.parse_args()
     limit = {n: (a.pages if n in PAGE_SETS else a.lines) for n in SETS}
     limit["ru_printed"] = min(limit["ru_printed"], 50)
-    res = run(a.data, a.out, limit, a.engines, a.clean)
+    res = run(a.data, a.out, limit, a.engines, a.clean, a.sets)
     a.report.write_text(report(res, limit), encoding="utf-8")
     print("wrote", a.report)

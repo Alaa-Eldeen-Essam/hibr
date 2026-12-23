@@ -42,7 +42,11 @@ def inputs(folder: Path, out: Path, recursive: bool = False) -> list[Path]:
 
 
 def target_for(f: Path, folder: Path, out: Path, fmt: str) -> Path:
-    return out / f.relative_to(folder).with_suffix(OUT_SUFFIX[fmt])
+    """Where a file's result goes: scan.pdf -> scan.md. Files that differ only in their ending (scan.pdf, scan.png) keep
+    it (scan.pdf.md, scan.png.md), or one result would replace the other."""
+    name = f.relative_to(folder)
+    twins = any(f.with_suffix(s).is_file() for s in INPUTS if s != f.suffix.lower())
+    return out / (name.with_name(name.name + OUT_SUFFIX[fmt]) if twins else name.with_suffix(OUT_SUFFIX[fmt]))
 
 
 def is_done(target: Path, fmt: str) -> bool:
@@ -62,6 +66,7 @@ class Watch:
         self.recursive, self.on, self.every = recursive, on, every
         self.stop = threading.Event()
         self._seen: dict[Path, tuple] = {}  # size and time at the last look
+        self._locked: dict[Path, int] = {}
         self._tried: dict[Path, tuple] = {}  # size and time when it was read (also when that failed: no endless retries)
 
     def look(self) -> int:
@@ -87,6 +92,12 @@ class Watch:
             try:
                 result, images = self.read(f)
                 write(result, images, target, self.fmt, f.name)
+            except PermissionError as e:  # another program still has it open: look again later, for a minute or so
+                self._locked[f] = self._locked.get(f, 0) + 1
+                if self._locked[f] < 30:
+                    del self._tried[f]
+                    continue
+                error = f"another program keeps it open ({e.strerror})"
             except Exception as e:  # one bad file must not stop the watch
                 error = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
             self.on(f, error)

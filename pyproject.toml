@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hibr"
-version = "0.9.1"
+version = "0.10.0"
 description = "Hibr OCR: like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language."
 readme = "README.md"
 license = "Apache-2.0"

@@ -1,5 +1,6 @@
 """Named fields as JSON: parsing the model's answer, finding each value on the page, and every way to call it."""
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -114,7 +115,7 @@ def test_the_model_is_asked_with_a_schema(monkeypatch):
             seen.update(prompt=prompt, schema=schema)
             return '{"date": "5 May"}'
 
-    monkeypatch.setattr("hibr.runtime.llama.get_server", lambda pkg: Server())
+    monkeypatch.setattr("hibr.runtime.llama.using", lambda pkg: contextlib.nullcontext(Server()))
     engine = GLMOCR.__new__(GLMOCR)
     engine.package = None
     assert fields._ask(engine, None, ["date"]) == {"date": "5 May"}

@@ -5,6 +5,10 @@ export interface Line { text: string; bbox: BBox | null; confidence: number | nu
 export interface Page { index: number; width: number; height: number; lines: Line[]; seconds: number; raw?: unknown; cached?: boolean; fallback?: string | null }
 export interface FieldValue { value: string | null; page: number | null; box: BBox | null; found: boolean | null; problem: string | null; /** machine form, when a template gives one */ normal: string | null }
 export interface FieldsResult { engine: string; values: Record<string, string | null>; fields: Record<string, FieldValue>; note: string | null; /** set by the app */ pageCount: number }
+export interface FieldComparison { engines: string[]; errors: Record<string, string>;
+  rows: { name: string; verdict: "number" | "missing" | "text" | "same"; values: Record<string, FieldValue> }[] }
+/** Corrected lines kept as training data. */
+export interface Corrections { enabled: boolean; count: number; folder: string }
 export interface UsageRow { engine: string; model: string | null; cloud: boolean; pages: number; cached: number; fields: number; failed: number; seconds: number | null; input_tokens: number; output_tokens: number; cost: number | null; unpriced: number }
 export interface UsageSummary { month: string | null; start: string; end: string; spent_this_month: number; months: string[]; limit: number | null; spent: number; unpriced: number; pages: number; cached: number; engines: UsageRow[]; enabled: boolean;
   by: "hour" | "day" | "month"; bars: UsageBar[]; saved_seconds: number; saved_cost: number; insights: { kind: string; text: string }[] }
@@ -156,6 +160,17 @@ export const api = {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),
   stopWatch: () => call<WatchState>("/api/watch", { method: "DELETE" }),
   addons: () => call<Addons>("/api/addons"),
+  corrections: () => call<Corrections>("/api/corrections"),
+  keepCorrections: (enabled: boolean) => call<Corrections>("/api/corrections", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }),
+  addCorrection: (file: Blob, name: string, o: { page: number; box: BBox; text: string; was: string; engine: string; langs: string; clean?: string }) =>
+    call<Corrections>("/api/corrections", { method: "POST", body: form(file, name, { ...o, page: String(o.page), box: o.box.join(",") }) }),
+  exportCorrections: () => call<Blob>("/api/corrections/export"),
+  clearCorrections: () => call<{ removed: number }>("/api/corrections", { method: "DELETE" }),
+  /** The same named fields from several engines, disagreements first. */
+  compareFields: (file: Blob, name: string, o: { fields: string[]; engines: string[]; langs: string; page: number }) =>
+    call<FieldComparison>("/api/fields/compare", { method: "POST", body: form(file, name, {
+      fields: JSON.stringify(o.fields), engines: o.engines.join(","), langs: o.langs, pages: String(o.page + 1) }) }),
   cacheStats: () => call<CacheStats>("/api/cache"),
   clearCache: () => call<{ removed: number }>("/api/cache", { method: "DELETE" }),
   serverSuggestions: () => call<ServerSuggestion[]>("/api/server/suggestions"),

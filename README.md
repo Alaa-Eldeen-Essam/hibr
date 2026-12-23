@@ -42,7 +42,7 @@ OCR.space), through the same command line, REST API, Python library and desktop 
 | Pull models on demand, size shown first | ✅ | ✅ | by hand | – |
 | Classic OCR engines and OCR vision models | ✅ 17 local + 8 cloud | general vision models | one engine | one provider |
 | Line boxes, tables, searchable PDF | ✅ | text only | usually boxes | varies |
-| Compare engines side by side | ✅ | – | – | – |
+| Compare engines side by side, whole pages or named fields | ✅ | – | – | – |
 | Works offline | ✅ | ✅ | ✅ | – |
 | Desktop app to read, fix and save documents | ✅ | chat app | – | web console |
 
@@ -118,7 +118,7 @@ tables, and right-to-left lines stay right to left.
   choice also applies in the CLI (`hibr cloud use <provider> <model>`) and the API.
 - **Prompt:** models that read with a prompt (the local vision-language models and the cloud chat engines) show a
   Prompt button: see the default, edit it, save your own, or go back to the default. Saved prompts also apply in the
-  CLI and the API.
+  CLI and the API. With a cloud engine you keep the line boxes: Hibr adds the part that asks for them to your prompt.
 - **Engine packs:** the desktop app comes without OCR engines. Pulling a model also installs the program that runs
   it (its engine pack: Paddle, EasyOCR, RapidOCR, docTR, Surya, Tesseract's Python link, Claude), with both sizes
   shown first; Models → Engine packs installs one on its own. **Each pack gets its own Python environment**
@@ -135,6 +135,9 @@ tables, and right-to-left lines stay right to left.
 - **Fix the text:** double-click a line (or ✎) to edit it, or drag a box over the page (or ↻ on a line) to read that
   area again with another engine, correct the result, and replace the old lines. When the engine gives no line
   positions, a *Replaces* menu shows which line will be replaced (the closest one is picked for you).
+- **Corrections as training data** (off until you switch it on in Settings → General): each line you fix is kept as a small
+  picture with its right text, on your computer only. *Export* gives a zip that Hugging Face datasets and PaddleOCR's
+  recognition training read, to fine-tune an engine on your own documents.
 - **Fields:** name what you want (an invoice number, a date, a total) and get each value, with a click showing where it
   is on the page. Copy or save them as JSON.
 - **Options:** *Clean up* straightens a crooked scan and darkens a faint one before reading, and shows you the cleaned page.
@@ -142,7 +145,8 @@ tables, and right-to-left lines stay right to left.
 - **Save** as text, Markdown, JSON with boxes, hOCR, ALTO, PAGE XML, or a **searchable PDF**; your edits are kept in
   every format.
 - **Compare** several engines on the same page, side by side. *Another file* swaps the page and keeps your engines; in a PDF, pick which
-  page they read.
+  page they read. Choose *Named fields* to ask them all for the same values (a number, a date, a total) and see where they
+  disagree first.
 - **Batch:** add many files, pick an engine and a folder, and each result is saved as its own file, with a progress bar. Or **watch a folder**:
   scans that arrive in it are read on their own while Hibr is open.
 - **Usage:** pages for each hour, day or month, how fast each engine is on your computer, what the cache saved you, and what
@@ -228,6 +232,8 @@ hibr batch ./scans -r -f md           # every image and PDF in a folder; skips f
 hibr watch ./inbox -l fr,en            # read every image and PDF that arrives in a folder, until Ctrl+C
 hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the provider's own response
 hibr compare scan.png -m surya,glm-ocr,paddle -l ja   # also: -l ar,en, -l hi, -l ru ...
+hibr compare invoice.pdf -m glm-ocr,paddle --fields "invoice number,total"   # the same fields, disagreements first
+hibr corrections on                   # keep the lines you fix in the app as training data; then: export lines.zip, clear, off
 hibr engines                          # every engine, installed or not, with its licence
 hibr key set gemini                   # a cloud key, typed without echo (also: hibr key list, hibr key rm)
 hibr server url http://localhost:1234/v1   # your own model server (LM Studio here; Ollama is the default)
@@ -300,6 +306,8 @@ curl -F file=@scan.pdf -F langs=ja -F format=pdf http://127.0.0.1:8765/api/ocr -
 | `POST /api/fields` | Named fields as JSON: `fields=["date","total"]` → each value with its page, box and whether it was found on the page. `list=<name>` uses a field list from an [add-on](#add-ons) |
 | `POST /api/pdf` · `POST /api/export` | A searchable PDF, or hOCR, ALTO or PAGE XML, from a result you already have (for example after editing), without reading again |
 | `POST /api/compare` | Several engines on the same file |
+| `POST /api/fields/compare` | The same `fields` from several `engines`, disagreements first: each row has a `verdict` (`number`, `missing`, `text` or `same`) and every engine's value with its page and box |
+| `GET`/`PUT`/`POST`/`DELETE /api/corrections` · `GET /api/corrections/export` | Corrected lines kept as training data: how many, `{"enabled": true}`, add one (`file`, `page`, `box`, `text`), delete them all; the zip with images, `metadata.jsonl` and `rec_gt.txt` |
 | `GET /api/usage` · `PUT /api/usage/limit` · `PUT /api/usage/price` | Pages, tokens and estimated cloud cost per engine for a month (`?month=2026-12`) or any range (`?start=2026-12-22T09:00&end=2026-12-22T17:30`); the monthly limit in USD; your own price for a model |
 | `POST /api/watch` · `GET` · `DELETE` | Watch a folder: `{"folder": "...", "engine": "auto", "langs": "en", "format": "md"}`; the last files read; stop. Only from the computer Hibr runs on |
 | `GET /api/addons` | Installed add-ons, with their pages, clean-ups and field lists |
@@ -322,7 +330,10 @@ Searchable PDFs keep the page image and add an invisible text layer on the OCR b
 code, use the JSON or text output.
 
 Engines stay loaded between requests: in a local test, Surya took 11.5 s on the first request and 0.65 s on the
-second. The API listens on 127.0.0.1 by default and has no authentication.
+second. Models that run on llama.cpp (such as `glm-ocr` and `lighton-ocr`) leave the memory after 10 minutes without work, or sooner when
+another model needs the room; `HIBR_KEEP_ALIVE` sets the minutes (0 keeps them loaded). The API listens on 127.0.0.1 by default and has no
+authentication. There it answers only requests addressed to this computer; behind a proxy with its own name, list that name in
+`HIBR_ALLOWED_HOSTS` (separated by commas).
 
 ## Python
 
@@ -370,7 +381,8 @@ print(total.page, total.box, total.found)   # where it is; found is False when O
 ```
 
 The words printed on the document work best as field names. A field that is not in the document is `None`. Models can
-still pick the wrong text (another date, say), so check the values that matter.
+still pick the wrong text (another date, say), so check the values that matter. A field with several values
+(`"prices"`) has each of them in `.items`, and joined with `; ` in `.value`.
 
 **Images in memory, one area again, and a searchable PDF.**
 
@@ -395,6 +407,20 @@ for name in ("tesseract", "lighton-ocr", "glm-ocr"):
     r = OCR(name, langs="en").read("form.png")
     print(f"{name:12} {r.seconds:5.1f} s  {r.text[:60]!r}")
 ```
+
+**The same fields from several engines**, disagreements first. Engines that only transcribe (`paddle` here) show what they read
+at the place where the value was found.
+
+```python
+from hibr.compare import compare_fields
+
+found = compare_fields("facture.pdf", ["Date", "Total TTC"], ["glm-ocr", "paddle", "tesseract"], langs="fr")
+for row in found.rows:
+    print(row.verdict, row.name, {engine: v.value for engine, v in row.values.items()})   # verdict: number, missing, text or same
+print(found.errors)                                # engines that failed, and why
+```
+
+Engines that agree can still all be wrong, so check the values that matter.
 
 **Cloud engines** (they upload the page; your own key, saved once or read from `GEMINI_API_KEY` and the like).
 
@@ -481,7 +507,7 @@ An add-on that fails to load is skipped with a message. The details are at the t
 | `google-vision` ☁ | Google Cloud Vision with your API key: document OCR with word boxes | Google Cloud terms |
 | `ocr-space` ☁ | OCR.space with a free API key: word boxes; free tier 1 MB per image, 500 requests a day | OCR.space terms |
 | `server` | Your own OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp): `server:<model>`. Address from `hibr server url` or the app's Settings (default Ollama, `http://localhost:11434/v1`; `HIBR_SERVER_URL` overrides), optional key with `hibr key set server` | the model's licence |
-| `mistral` ☁ | Mistral OCR with your API key: Markdown with tables (`mistral-ocr-latest`). Any Mistral vision chat model reads lines with boxes like Gemini: `mistral:mistral-medium-latest`, `mistral:mistral-small-latest`, `mistral:ministral-8b-latest` | Mistral API terms |
+| `mistral` ☁ | Mistral OCR with your API key: Markdown with tables, and a box and confidence for each block (`mistral-ocr-latest`). Any Mistral vision chat model reads lines with boxes like Gemini: `mistral:mistral-medium-latest`, `mistral:mistral-small-latest`, `mistral:ministral-8b-latest` | Mistral API terms |
 
 ☁ Cloud engines upload the page to the provider and may cost money. Hibr never picks them on its own (`auto` is
 always local); add a key with `hibr key set <provider>` or in the app's Settings, or set `GEMINI_API_KEY`,
@@ -591,9 +617,7 @@ explains how to set up, run the tests and add an engine.
 | **Clean up the image before reading** | A first step is in (`--clean basic`: straighten tilted scans up to 15 degrees, lift faint pages). Next: measure it on new tilted, faint and photographed test pages for every engine, and try more methods, keeping what scores best. |
 | **Comparison pages** | One page per language and document type on the website, with every engine's results with and without clean-up, the Hibr version, the date and one command to reproduce it. |
 | **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
-| **Boxes from edited cloud prompts** | Keep lines with boxes when you change a cloud engine's prompt (today an edited prompt that changes the answer format gives text without boxes). |
 | **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |
-| **Corrections as training data** | Lines you fix in the app saved as image and text pairs, ready to fine-tune an engine on your own documents. |
 | **Verified engines** | Each engine marked as tested by Hibr, checked against its docs, or community, with its benchmark score. |
 
 ## Licence

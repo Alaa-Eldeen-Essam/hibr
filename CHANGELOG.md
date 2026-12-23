@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.10.0 (23 Dec 2026)
+
+New:
+
+- **Compare named fields.** Ask several engines for the same values (a number, a date, a total) and see where they disagree
+  first (a field with several values, such as "prices", is compared value by value): in the app's Compare page, `hibr compare --fields`, `POST /api/fields/compare` and `hibr.compare.compare_fields`.
+- **Corrections as training data** (off by default). Lines you fix in the app are kept on your computer as a picture and its
+  right text, and exported as a zip for Hugging Face or PaddleOCR training: Settings → General, or `hibr corrections`.
+- **Vision models share the graphics card.** A model that is not in use leaves the memory after 10 minutes (`HIBR_KEEP_ALIVE`) or when
+  another one needs the room, so several can be used in a row on a small card. On Windows none stays behind, even if Hibr is killed.
+- **Boxes with your own cloud prompt.** Hibr adds the answer format to your prompt, so lines keep their boxes.
+- **Mistral OCR gives boxes and confidence** for each block.
+- Read, Compare and Batch stay as you left them when you open another page, and a batch goes on in the background with its
+  progress and Stop button.
+
+Fixed, results:
+
+- A named field with several values, such as "prices", came back as raw `[180, 25, 60]` without its place on the page. The values
+  are now looked up one by one (`items` in the API and the library), and a model's filler such as `[list of prices]` counts as no answer.
+- Number clean-up changed letters in codes and names (`H2O`, `ISO9001`, `O157`). It now leaves them and still repairs `2O25` and `1O5.l5`.
+- Searchable PDFs could not be searched in Chinese, Japanese, Korean, Hindi and Thai.
+- Photos taken with the phone turned were read sideways, transparent images came out black, and 16-bit greyscale scans came out white.
+- A cloud answer that was cut off or wrapped in other text lost all its lines; the complete ones are now kept. An empty answer is an error.
+- ALTO, hOCR and PAGE XML could hold characters that XML does not allow.
+
+Fixed, app:
+
+- *Add more* in Batch dropped the new files, two files with one name (`scan.pdf` and `scan.png`) overwrote each other's result, and
+  different files with the same name and size counted as one.
+- Opening a second file while the first was loading could show the first one again, and a cancelled area could come back on another page.
+- Esc in a line edit always drops the edit.
+
+Fixed, API and command line:
+
+- The API no longer stops answering during a comparison. A wrong page range or format gives a clear error, and file names in any script work.
+- A new cloud key or model, a deleted key and a newly installed engine apply at once, without a restart.
+- An engine whose worker process crashed starts again on the next read.
+- The local API refuses requests addressed to another host name, so a web page cannot reach it through DNS tricks (`HIBR_ALLOWED_HOSTS`
+  allows more names).
+- Downloads resume correctly when the file is already complete or the connection closes early.
+- Settings and keys are saved in one step, so a crash cannot leave half a file.
+- `hibr batch` and `hibr watch` give `scan.pdf` and `scan.png` separate results, and wait for a file that is still being copied.
+- Model names of your own server and Hugging Face keep their capital letters.
+
 ## 0.9.1 (22 Dec 2026)
 
 - **Long PDFs in the app.** Every page can be opened with the arrows or its number, pages are read one by one and appear as they

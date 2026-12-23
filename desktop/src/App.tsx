@@ -49,6 +49,8 @@ const AUTHOR = "https://github.com/Alaa-Eldeen-Essam";
 
 export default function App() {
   const [view, setView] = useState<View>(() => (location.hash.replace(/^#\/?/, "").split("?")[0] as View) || "read");
+  const [opened, setOpened] = useState<Set<View>>(() => new Set([view]));
+  if (!opened.has(view)) setOpened(new Set([...opened, view]));
   const [theme, setTheme] = useState(/[?&]theme=(light|dark)/.exec(location.hash)?.[1] ?? localStorage.getItem("hibr.theme") ?? "system");
   const [osDark, setOsDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const shownTheme = theme === "system" ? (osDark ? "dark" : "light") : theme;
@@ -188,9 +190,10 @@ export default function App() {
             <div className="banner err"><div className="grow">{serverError}</div><button className="btn" onClick={() => setView("settings")}>Open settings</button></div>
           </div>
         )}
-        {view === "read" && <Read key={`r${setups}`} ctx={ctx} doc={readDoc} setDoc={setReadDoc} />}
-        {view === "compare" && <Compare key={`c${setups}`} ctx={ctx} doc={cmpDoc} setDoc={setCmpDoc} />}
-        {view === "batch" && <Batch key={`b${setups}`} ctx={ctx} />}
+        {/* These stay as they are while another page is open: a batch goes on, and choices and results are kept. */}
+        {opened.has("read") && <div className="keep" hidden={view !== "read"}><Read key={`r${setups}`} ctx={ctx} active={view === "read"} doc={readDoc} setDoc={setReadDoc} /></div>}
+        {opened.has("compare") && <div className="keep" hidden={view !== "compare"}><Compare key={`c${setups}`} ctx={ctx} active={view === "compare"} doc={cmpDoc} setDoc={setCmpDoc} /></div>}
+        {opened.has("batch") && <div className="keep" hidden={view !== "batch"}><Batch key={`b${setups}`} ctx={ctx} active={view === "batch"} /></div>}
         {view === "models" && <Models ctx={ctx} />}
         {view === "usage" && <Usage ctx={ctx} />}
         {addons.pages.filter((p) => p.path === view).map((p) => <AddonPage key={p.path} title={p.title} path={p.path} theme={shownTheme} />)}

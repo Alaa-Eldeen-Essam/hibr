@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
+import time
 from pathlib import Path
 
 
@@ -108,17 +110,36 @@ def get_setting(name: str, default=None):
         return default
 
 
+_writing = threading.Lock()
+
+
+def write_whole(path: Path, text: str) -> None:
+    """Write a file so that it is never seen, or left by a crash, half written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for last in (False,) * 5 + (True,):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # Windows: another program is reading it this very moment
+            if last:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
+
+
 def set_setting(name: str, value) -> None:
-    try:
-        data = json.loads(_settings_file().read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
-        data = {}
-    if value is None:
-        data.pop(name, None)
-    else:
-        data[name] = value
-    _settings_file().parent.mkdir(parents=True, exist_ok=True)
-    _settings_file().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    with _writing:  # the app changes several settings at once
+        try:
+            data = json.loads(_settings_file().read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            data = {}
+        if value is None:
+            data.pop(name, None)
+        else:
+            data[name] = value
+        write_whole(_settings_file(), json.dumps(data, indent=2))
 
 
 def server_url() -> tuple[str, str]:

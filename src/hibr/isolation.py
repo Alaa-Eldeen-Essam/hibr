@@ -138,9 +138,12 @@ class Worker:
             if not self.alive():
                 raise errors.HibrError(f"The {self.pack} engine pack stopped (exit {self.proc.returncode}); try again")
             assert self.proc.stdin and self.proc.stdout
-            self.proc.stdin.write(json.dumps(message) + "\n")
-            self.proc.stdin.flush()
-            line = self.proc.stdout.readline()
+            try:
+                self.proc.stdin.write(json.dumps(message) + "\n")
+                self.proc.stdin.flush()
+                line = self.proc.stdout.readline()
+            except (OSError, ValueError):  # it ended while we wrote
+                line = ""
         if not line:
             raise errors.HibrError(f"The {self.pack} engine pack stopped while working (exit {self.proc.poll()})")
         reply = json.loads(line)
@@ -211,13 +214,37 @@ class RemoteEngine:
         self.last_raw = None
         self.pack = pack_for_engine(cls.name)
         self.id = next(_ids)
-        info = worker(self.pack).ask({"op": "open", "id": self.id, "engine": cls.name, "langs": langs,
-                                      "device": device, "variant": variant})
-        self.variant = (info or {}).get("variant", variant)
+        self.variant = variant
+        self._open()
+
+    def _open(self) -> Worker:
+        """The pack's worker with this engine in it. A worker that stopped (out of memory, a crash) is replaced by a new
+        one, which does not know the engine yet."""
+        w = worker(self.pack)
+        if getattr(self, "_worker", None) is not w:
+            info = w.ask({"op": "open", "id": self.id, "engine": self.name, "langs": self.langs, "device": self.device,
+                          "variant": self.variant})
+            self.variant, self._worker = (info or {}).get("variant", self.variant), w
+        return w
+
+    def close(self) -> None:
+        """Let the worker forget this engine, and its models with it."""
+        w = getattr(self, "_worker", None)
+        self._worker = None  # opened again if it is still used
+        if w is not None and w.alive():
+            w.ask({"op": "close", "id": self.id})
 
     def read_image(self, image) -> list[Line]:
-        reply = worker(self.pack).ask({"op": "read", "id": self.id, "image": encode(image),
-                                       "prompt": self.prompt if isinstance(self.prompt, str) else None})
+        message = {"op": "read", "id": self.id, "image": encode(image),
+                   "prompt": self.prompt if isinstance(self.prompt, str) else None}
+        if hasattr(self.cls, "llama_url"):  # its model runs on llama.cpp: here, so one process manages the graphics card
+            from .engines.vlm import _package
+            from .runtime.llama import using
+
+            with using(_package(self)) as srv:
+                reply = self._open().ask({**message, "llama_url": srv.url})
+        else:
+            reply = self._open().ask(message)
         self.last_raw = reply.get("raw")
         return reply["lines"]
 

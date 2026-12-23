@@ -18,6 +18,7 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TimeRemainingColumn, TransferSpeedColumn
 from rich.table import Table
 
@@ -42,7 +43,7 @@ def _gb(n: int | None) -> str:
 
 
 def _fail(msg: str, code: int = 1):
-    err.print(f"[red]Error:[/] {msg}")
+    err.print(f"[red]Error:[/] {escape(msg)}")
     raise typer.Exit(code)
 
 
@@ -209,9 +210,9 @@ def engines():
     for e in list_engines():
         langs = e["languages"]
         langs = "many" if isinstance(langs, str) else ",".join(langs) if len(langs) <= 4 else f"{len(langs)}"
-        missing = f"hibr key set {e['name']}" if e["cloud"] else f"pip install hibr[{e['name']}]"
+        missing = f"hibr key set {e['name']}" if e["cloud"] else f"pip install hibr[{e['name'].split('-')[0]}]"
         t.add_row(f"[cyan]{e['name']}[/]" + (" [yellow]cloud[/]" if e["cloud"] else ""),
-                  "[green]yes[/]" if e["installed"] else f"[dim]{missing}[/]",
+                  "[green]yes[/]" if e["installed"] else f"[dim]{escape(missing)}[/]",
                   langs, e["licence"], e["description"])
     console.print(t)
     console.print("\nA number means: see the list with [cyan]hibr languages <engine>[/]. "
@@ -262,19 +263,8 @@ def prompt_cmd(engine: str = typer.Argument(..., help="e.g. lighton-ocr, nuqta, 
     sys.stdout.write((saved or cls.prompt or "(none: the model reads the image alone)") + "\n")
     if saved:
         console.print("[dim]Back to the default: hibr prompt " + name + " --reset[/]")
-    if cls.cloud:
-        console.print("[dim]Hibr's default asks for JSON lines with boxes; an answer in another format is read as "
-                      "plain lines without boxes.[/]")
-
-
-def _parse_pages(pages: Optional[str]):
-    if not pages:
-        return None
-    out = []
-    for part in pages.split(","):
-        a, _, b = part.partition("-")
-        out.extend(range(int(a) - 1, int(b or a)))
-    return out
+    if getattr(cls, "answer_format", None):
+        console.print("[dim]Hibr adds the answer format (JSON lines with boxes) to your prompt, unless it asks for boxes itself.[/]")
 
 
 def _no_cache(on: bool) -> None:
@@ -307,6 +297,64 @@ def cache_clear_cmd():
     console.print(f"[green]✓[/] removed {cache.clear()} cached page(s)")
 
 
+corrections_app = typer.Typer(help="Lines you correct in the app, kept on this computer as training data (off by default).",
+                              no_args_is_help=False, invoke_without_command=True)
+app.add_typer(corrections_app, name="corrections")
+
+
+@corrections_app.callback()
+def corrections_cmd(ctx: typer.Context):
+    """Are corrected lines kept, and how many there are."""
+    if ctx.invoked_subcommand:
+        return
+    from . import corrections
+
+    st = corrections.status()
+    console.print(f"Keeping corrected lines is {'on' if st['enabled'] else 'off'}. {st['count']} kept in {escape(st['folder'])}", highlight=False)
+
+
+@corrections_app.command("on")
+def corrections_on():
+    """Keep every line you correct from now on: its picture and its right text."""
+    from . import corrections
+
+    corrections.enable(True)
+    console.print("[green]✓[/] corrected lines are kept on this computer")
+
+
+@corrections_app.command("off")
+def corrections_off():
+    """Stop keeping them. What is there stays."""
+    from . import corrections
+
+    corrections.enable(False)
+    console.print("[green]✓[/] corrected lines are no longer kept")
+
+
+@corrections_app.command("export")
+def corrections_export(out: Path = typer.Argument(..., help="The zip to write, e.g. lines.zip")):
+    """Save them as a zip for training: images, metadata.jsonl (Hugging Face) and rec_gt.txt (PaddleOCR)."""
+    from . import corrections
+    from .errors import HibrError
+
+    try:
+        out.write_bytes(corrections.export())
+    except HibrError as e:
+        _fail(str(e))
+    console.print(f"[green]✓[/] {escape(str(out))}: {len(corrections.entries())} line(s)", highlight=False)
+
+
+@corrections_app.command("clear")
+def corrections_clear(yes: bool = typer.Option(False, "--yes", "-y")):
+    """Delete every kept line."""
+    from . import corrections
+
+    n = len(corrections.entries())
+    if n and not yes and not typer.confirm(f"Delete {n} corrected line(s)?"):
+        raise typer.Exit(1)
+    console.print(f"[green]✓[/] removed {corrections.clear()} line(s)")
+
+
 @app.command()
 def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         model: str = typer.Option("auto", "--model", "-m", help="Engine, e.g. surya, nuqta:4b, paddle"),
@@ -337,9 +385,9 @@ def run(file: Path = typer.Argument(..., exists=True, help="Image or PDF"),
         if ocr.auto_reason:
             err.print(f"[dim]auto → {ocr.name}: {ocr.auto_reason}[/]")
         with err.status(f"Reading with {ocr.name} ..."):
-            from .inputs import open_pages
+            from .inputs import open_pages, parse_pages
 
-            images = _cleaned(open_pages(file, _parse_pages(pages)), _take_clean(ocr))
+            images = _cleaned(open_pages(file, parse_pages(pages)), _take_clean(ocr))
             result = ocr.read_images(images)
     except HibrError as e:
         _fail(str(e))
@@ -401,7 +449,7 @@ def _cleaned(images: list, clean) -> list:
 def _fallback_note(result) -> None:
     for p in result.pages:
         if p.fallback:
-            err.print(f"[yellow]page {p.index + 1}:[/] read by {p.fallback}")
+            err.print(f"[yellow]page {p.index + 1}:[/] read by {escape(p.fallback)}")
 
 
 @app.command("fields")
@@ -420,6 +468,7 @@ def fields_cmd(file: Path = typer.Argument(..., exists=True, help="Image or PDF"
 
     from .errors import HibrError
     from .fields import extract, finisher, named_list
+    from .inputs import parse_pages
 
     _no_cache(no_cache)
     try:
@@ -428,7 +477,7 @@ def fields_cmd(file: Path = typer.Argument(..., exists=True, help="Image or PDF"
             more, check = named_list(field_list)
             names += more
         with err.status("Looking for the fields ..."):
-            r = extract(file, names, langs=lang, engine=model, pages=_parse_pages(pages), clean=clean, check=check,
+            r = extract(file, names, langs=lang, engine=model, pages=parse_pages(pages), clean=clean, check=check,
                         finish=finisher(field_list) if field_list else None)
     except HibrError as e:
         _fail(str(e))
@@ -440,7 +489,7 @@ def fields_cmd(file: Path = typer.Argument(..., exists=True, help="Image or PDF"
     for n, v in r.fields.items():
         if v.problem or v.found is False:
             why = v.problem or "an OCR read of the page did not find this text"
-            err.print(f"[yellow]check {n}:[/] {why}")
+            err.print(f"[yellow]check {escape(n)}:[/] {escape(why)}")
     if r.note:
         err.print(f"[yellow]{r.note}[/]")
     err.print(f"[dim]{r.engine}[/]")
@@ -497,8 +546,8 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
                 images = _cleaned(open_pages(f), clean)
                 result = ocr.read_images(images)
                 if any(p.fallback for p in result.pages):
-                    bar.console.print(f"[yellow]{f.relative_to(folder)}:[/] " + "; ".join(
-                        f"page {p.index + 1} read by {p.fallback}" for p in result.pages if p.fallback))
+                    bar.console.print(f"[yellow]{escape(str(f.relative_to(folder)))}:[/] " + "; ".join(
+                        f"page {p.index + 1} read by {escape(p.fallback)}" for p in result.pages if p.fallback))
                 write(result, images, target, fmt, f.name)
                 done += 1
             except Exception as e:  # one bad file must not stop the batch
@@ -506,7 +555,7 @@ def batch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
             bar.advance(task)
     err.print(f"[green]✓[/] {done} read, {skipped} already done, {len(failed)} failed  [dim]→ {out}[/]")
     for f, why in failed:
-        err.print(f"[red]✗[/] {f.relative_to(folder)}: {why}")
+        err.print(f"[red]✗[/] {escape(str(f.relative_to(folder)))}: {escape(why)}")
     if failed:
         raise typer.Exit(1)
 
@@ -540,9 +589,9 @@ def watch(folder: Path = typer.Argument(..., exists=True, file_okay=False, help=
 
     def on(f: Path, error: Optional[str]):
         if error:
-            err.print(f"[red]✗[/] {f.relative_to(folder)}: {error}", highlight=False)
+            err.print(f"[red]✗[/] {escape(str(f.relative_to(folder)))}: {escape(error)}", highlight=False)
         else:
-            err.print(f"[green]✓[/] {f.relative_to(folder)}  [dim]→ {target_for(f, folder, out, fmt)}[/]", highlight=False)
+            err.print(f"[green]✓[/] {escape(str(f.relative_to(folder)))}  [dim]→ {escape(str(target_for(f, folder, out, fmt)))}[/]", highlight=False)
 
     err.print(f"Watching {folder} with {ocr.name}. Results go to {out}. Press Ctrl+C to stop.")
     try:
@@ -595,22 +644,53 @@ def compare(file: Path = typer.Argument(..., exists=True),
             models: str = typer.Option(..., "--models", "-m", help="Comma-separated, e.g. surya,nuqta,tesseract"),
             lang: str = typer.Option("en", "--lang", "-l"),
             pages: Optional[str] = typer.Option("1", "--pages", "-p"),
+            fields: Optional[str] = typer.Option(None, "--fields", "-f", help='Compare these fields instead of the whole text, '
+                                                 'e.g. "invoice number, date, total"; disagreements come first'),
+            as_json: bool = typer.Option(False, "--json", help="With --fields: print JSON"),
             no_cache: bool = typer.Option(False, "--no-cache", help="Read again even if this page was read before with the same settings"),
         clean: Optional[str] = typer.Option(None, "--clean", help="Clean pages up first: basic (straighten and contrast)")):
     """Run several engines on the same file and show the results side by side."""
     _no_cache(no_cache)
-    from .errors import HibrError
+    from .inputs import parse_pages
     from .ocr import OCR
 
+    if fields:
+        _compare_fields(file, fields, models, lang, pages, clean, as_json)
+        return
     t = Table("engine", "seconds", "text", show_lines=True, header_style="bold")
     for name in [m.strip() for m in models.split(",") if m.strip()]:
         try:
             with err.status(f"{name} ..."):
-                r = OCR(name, langs=lang, clean=clean).read(file, _parse_pages(pages))
-            t.add_row(f"[cyan]{name}[/]", f"{r.seconds:.1f}", r.text)
+                r = OCR(name, langs=lang, clean=clean).read(file, parse_pages(pages))
+            t.add_row(f"[cyan]{name}[/]", f"{r.seconds:.1f}", escape(r.text))
         except Exception as e:
-            t.add_row(f"[cyan]{name}[/]", "-", f"[red]{e}[/]")
+            t.add_row(f"[cyan]{name}[/]", "-", f"[red]{escape(str(e))}[/]")
     console.print(t)
+
+
+def _compare_fields(file: Path, fields: str, models: str, lang: str, pages: Optional[str], clean: Optional[str], as_json: bool):
+    import json
+
+    from .compare import compare_fields
+    from .errors import HibrError
+    from .inputs import parse_pages
+
+    try:
+        with err.status("Asking every engine ..."):
+            c = compare_fields(file, fields.split(","), models.split(","), lang, parse_pages(pages), clean=clean)
+    except HibrError as e:
+        _fail(str(e))
+    if as_json:
+        sys.stdout.write(json.dumps(c.to_dict(), ensure_ascii=False, indent=2) + "\n")
+    else:
+        show = [e for e in c.engines if e not in c.errors]
+        t = Table("field", "", *map(escape, show), show_lines=True, header_style="bold")
+        words = {"number": "[red]numbers differ[/]", "missing": "[yellow]not in all[/]", "text": "[yellow]text differs[/]", "same": "[green]same[/]"}
+        for r in c.rows:
+            t.add_row(escape(r.name), words[r.verdict] if any(v.value for v in r.values.values()) else "not found", *(escape(r.values[e].value or "-") for e in show))
+        console.print(t)
+    for e, why in c.errors.items():
+        err.print(f"[red]{escape(e)}:[/] {escape(why)}")
 
 
 key_app = typer.Typer(help="API keys for the optional cloud engines (gemini, mistral, claude, openai, openrouter) "

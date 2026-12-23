@@ -72,7 +72,7 @@ const bestSpan = (line: string, text: string) => {
 };
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d: DocState) => void }) {
+export function Read({ ctx, active, doc, setDoc }: { ctx: Ctx; active: boolean; doc: DocState; setDoc: (d: DocState) => void }) {
   const [engine, setEngine] = useState("auto");
   /** Languages no installed engine reads: shows what to download. */
   const [need, setNeed] = useState<string[] | null>(null);
@@ -102,13 +102,26 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
 
+  /** Keep corrected lines as training data (Settings, off by default). */
+  const [keep, setKeep] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    if (!busy) setLangs(savedLangs());  // chosen on another page
+    if (ctx.server === "ok") api.corrections().then((c) => setKeep(c.enabled)).catch(() => {});
+  }, [active, ctx.server]); // eslint-disable-line react-hooks/exhaustive-deps
+  function learn(line: Line, was: string) {
+    if (!keep || !doc.file || !line.bbox || line.text === was) return;
+    api.addCorrection(doc.file, doc.file.name, { page: page + 1, box: line.bbox, text: line.text, was, engine: doc.result?.engine ?? "", langs: langs.join(","), clean: shownClean })
+      .catch((e) => ctx.toast(`The correction was not kept: ${(e as ApiError).message}`));
+  }
+
   // Demo mode: #/read?sample=1 opens the bundled sample once the engine is ready (also used for screenshots).
   useEffect(() => {
-    if (ctx.server === "ok" && !doc.file && /[?&]sample=1/.test(location.hash)) sampleFile().then(open);
+    if (ctx.server === "ok" && !doc.file && /^#\/?(read)?\?(.*&)?sample=1/.test(location.hash)) sampleFile().then(open);
   }, [ctx.server]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function open(file: File) {
-    job++;
+    const mine = ++job;
     setError(null);
     setPage(0);
     setPick("");
@@ -121,10 +134,11 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
     setDoc({ file, preview: null, result: null });
     try {
       const preview = await api.preview(file, file.name, clean);
+      if (mine !== job) return;  // another file was opened meanwhile
       setDoc({ file, preview, result: null });
       if (preview.page_count <= ASK_FIRST) await run(file, preview, false, parsePages("", preview.page_count)!);
     } catch (e) {
-      setError(e as ApiError);
+      if (mine === job) setError(e as ApiError);
     }
   }
 
@@ -212,11 +226,13 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   // ---- edit a line: double-click or ✎; Enter saves, Shift+Enter adds a line break, Esc cancels, empty deletes
   function startEdit(i: number) {
     if (!resultPage || busy) return;
+    cancelled.current = false;
     setEditing(i);
     setDraft(resultPage.lines[i].text);
   }
+  const cancelled = useRef(false);  // Esc removes the box, and the browser then reports that it lost the focus
   function saveEdit() {
-    if (editing == null || !doc.result) return;
+    if (editing == null || !doc.result || cancelled.current) return;
     const i = editing;
     setEditing(null);
     const mineNow = resultPage?.lines ?? [];
@@ -229,6 +245,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
       : mineNow.filter((_, j) => j !== i);
     const pages = doc.result.pages.map((p) => (p.index === page ? { ...p, lines } : p));
     setDoc({ ...doc, result: rebuild({ ...doc.result, pages }) });
+    if (text) learn({ ...line, text }, line.text);
     ctx.toast(text ? "Line edited" : "Line deleted");
   }
 
@@ -267,14 +284,17 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   }
   async function readArea() {
     if (!area || !doc.file || !cloudConsent(area.engine, ctx.engines)) return;
-    setArea({ ...area, busy: true, error: undefined });
+    const asked = { ...area, busy: true, error: undefined };
+    setArea(asked);
+    // The answer belongs to this box: not to another one, another page or another file chosen while it was read.
+    const answer = (a: Partial<Area>) => setArea((now) => (now === asked ? { ...asked, busy: false, ...a } : now));
     try {
       const r = await api.ocrRegion(doc.file, doc.file.name, { engine: area.engine, langs: langs.join(","), page: page + 1, box: area.box, clean: shownClean });
       const lines = r.pages[0]?.lines ?? [];
       const text = lines.map((l) => l.text).join("\n");
-      setArea({ ...area, busy: false, lines, text, target: guessTarget(text) });
+      answer({ lines, text, target: guessTarget(text) });
     } catch (e) {
-      setArea({ ...area, busy: false, error: (e as ApiError).message });
+      answer({ error: (e as ApiError).message });
     }
   }
   /** The lines to put in: as read, or as the user edited them (same number of lines keeps each box). */
@@ -298,6 +318,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
   function replaceArea() {
     if (!area?.lines || !doc.result) return;
     const fresh = areaLines(area);
+    if (fresh.length === area.lines.length) fresh.forEach((l, i) => l.edited && learn(l, area.lines![i].text));
     const old = resultPage?.lines ?? [];
     const freshWords = words(fresh.map((l) => l.text).join(" "));
     const target = area.target ?? -1;
@@ -366,7 +387,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
             <span>{doc.file.name}</span>
             {doc.preview && <small>{doc.preview.page_count} page{doc.preview.page_count > 1 ? "s" : ""}</small>}
             <IconUpload size={15} />
-            <input type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) open(f); }} />
+            <input type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) open(f); e.target.value = ""; }} />
           </label>
         )}
         <EngineSelect value={engine} onChange={setEngine} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} />
@@ -441,7 +462,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
               {area && (
                 <div className="area-bar">
                   <span>Re-read with</span>
-                  <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, lines: null })} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} />
+                  <EngineSelect value={area.engine} onChange={(v) => setArea({ ...area, engine: v, busy: false, lines: null })} engines={ctx.engines} models={ctx.models} modelServer={ctx.modelServer} onPack={ctx.pack} />
                   <button className="btn primary" disabled={area.busy} onClick={readArea}>{area.busy ? <span className="spin" /> : <IconPlay />} Read</button>
                   {area.lines && <button className="btn" onClick={replaceArea} disabled={!area.text?.trim()}>Replace</button>}
                   {area.lines && loose().length > 0 && (
@@ -532,7 +553,7 @@ export function Read({ ctx, doc, setDoc }: { ctx: Ctx; doc: DocState; setDoc: (d
                                     onChange={(e) => setDraft(e.target.value)} onBlur={saveEdit}
                                     onKeyDown={(e) => {
                                       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveEdit(); }
-                                      if (e.key === "Escape") setEditing(null);
+                                      if (e.key === "Escape") { cancelled.current = true; setEditing(null); }
                                     }} />
                         ) : (
                           <>

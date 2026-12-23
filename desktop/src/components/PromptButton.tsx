@@ -45,7 +45,7 @@ export function PromptButton({ engine, engines, toast }: { engine: string; engin
                     placeholder="(none: the model reads the image alone)" />
           <div className="hint" style={{ padding: "6px 2px" }}>
             {info.cloud
-              ? "Hibr's default asks for lines with boxes as JSON. If your prompt changes that, you get the text without boxes."
+              ? "Say what you want in your own words. Hibr adds the part that asks for each line's place on the page, so you keep the boxes."
               : "The default comes from the model's makers. Saved prompts apply in the app, the CLI and the API."}
           </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>

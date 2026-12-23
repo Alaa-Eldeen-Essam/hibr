@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import shutil
+import threading
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -72,13 +74,38 @@ def fetch(spec: FileSpec, progress: Callable[[int, int | None], None] | None = N
         _verify(spec, spec.dest)
         return how
 
+    with _busy_guard:
+        turn = _busy.setdefault(str(spec.dest), threading.Lock())
+    with turn:  # the same model asked for twice: two downloads into one file would spoil it
+        return "present" if spec.exists() else _download(spec, progress)
+
+
+_busy: dict[str, threading.Lock] = {}
+_busy_guard = threading.Lock()
+
+
+def _download(spec: FileSpec, progress: Callable[[int, int | None], None] | None) -> str:
     part = spec.dest.with_name(spec.dest.name + ".part")
     done = part.stat().st_size if part.exists() else 0
+    if spec.size and done >= spec.size and not spec.unzip_member:  # nothing is left to ask for: it would answer 416
+        if done == spec.size:
+            os.replace(part, spec.dest)
+            _verify(spec, spec.dest)
+            return "downloaded"
+        part.unlink()
+        done = 0
     headers = {"User-Agent": USER_AGENT}
     if done:
         headers["Range"] = f"bytes={done}-"
     req = urllib.request.Request(spec.url, headers=headers)
-    with urllib.request.urlopen(req, timeout=60) as r:
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as e:
+        if e.code != 416 or not done:
+            raise
+        part.unlink()  # the partial file does not fit the one on the server (any more): start over
+        return _download(spec, progress)
+    with r:
         if done and r.status != 206:  # server ignored Range: start over
             done = 0
         total = spec.size or (int(r.headers["Content-Length"]) + done if r.headers.get("Content-Length") else None)
@@ -88,12 +115,16 @@ def fetch(spec: FileSpec, progress: Callable[[int, int | None], None] | None = N
                 done += len(chunk)
                 if progress:
                     progress(done, total)
+        if total and done < total:  # the connection closed early; the next try goes on from here
+            raise IOError(f"{spec.dest.name}: the download stopped at {done} of {total} bytes. Try again to continue it")
 
     if spec.unzip_member:
         import zipfile
 
-        with zipfile.ZipFile(part) as z, z.open(spec.unzip_member) as src_f, open(spec.dest, "wb") as out:
+        whole = spec.dest.with_name(spec.dest.name + ".unzip")
+        with zipfile.ZipFile(part) as z, z.open(spec.unzip_member) as src_f, open(whole, "wb") as out:
             shutil.copyfileobj(src_f, out, CHUNK)
+        os.replace(whole, spec.dest)
         part.unlink()
     else:
         if spec.size is not None and part.stat().st_size != spec.size:

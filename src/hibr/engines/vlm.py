@@ -9,7 +9,7 @@ from ..layout import poly_to_bbox
 from ..result import Line
 from ..errors import HibrError
 from ..registry.catalog import GGUF, GGUFPackage
-from ..runtime.llama import get_server
+from ..runtime.llama import using
 from .base import Engine
 
 
@@ -59,18 +59,28 @@ class Surya(Engine):
         super().check()
         self.package = _package(self)
 
+    #: The address of a llama-server the main process runs for this engine (set by hibr.worker): one process decides
+    #: which models are on the graphics card.
+    llama_url: str | None = None
+
     def read_image(self, image):
-        srv = get_server(self.package)
+        if self.llama_url:
+            return self._read(image, self.llama_url)
+        with using(self.package) as srv:
+            return self._read(image, srv.url)
+
+    def _read(self, image, server: str):
         # Surya reads its settings at import time, so point it at Hibr's server before the first import.
-        os.environ.update(SURYA_INFERENCE_BACKEND="llamacpp", SURYA_INFERENCE_URL=f"{srv.url}/v1",
+        os.environ.update(SURYA_INFERENCE_BACKEND="llamacpp", SURYA_INFERENCE_URL=f"{server}/v1",
                           SURYA_INFERENCE_AUTOSTART="0")
         from surya.inference import SuryaInferenceManager
         from surya.recognition import RecognitionPredictor
         from surya.settings import settings
 
-        if settings.SURYA_INFERENCE_URL != f"{srv.url}/v1":  # server restarted on a new port
-            settings.SURYA_INFERENCE_URL = f"{srv.url}/v1"
+        if settings.SURYA_INFERENCE_URL != f"{server}/v1" or self.__dict__.get("_url") != server:  # on a new port
+            settings.SURYA_INFERENCE_URL = f"{server}/v1"
             self.__dict__.pop("_rec", None)
+            self._url = server
         if not hasattr(self, "_rec"):
             self._rec = RecognitionPredictor(SuryaInferenceManager())
         page = self._rec([image], full_page=True)[0]
@@ -101,7 +111,8 @@ class Nuqta(Engine):
         self.package = _package(self)
 
     def read_image(self, image):
-        text = _IMG_TAG.sub(" ", get_server(self.package).chat(image, self.prompt))  # it marks photos as <img>image here</img>
+        with using(self.package) as srv:
+            text = _IMG_TAG.sub(" ", srv.chat(image, self.prompt))  # it marks photos as <img>image here</img>
         return [Line(" ".join(l.split())) for l in text.splitlines() if l.strip()]
 
 
@@ -167,7 +178,8 @@ class GGUFOCR(Engine):
         self.package = _package(self)
 
     def read_image(self, image):
-        raw = get_server(self.package).chat(image, self.prompt, self.max_tokens, self.text_first)
+        with using(self.package) as srv:
+            raw = srv.chat(image, self.prompt, self.max_tokens, self.text_first)
         return parse_vlm_answer(raw, self.output)
 
 

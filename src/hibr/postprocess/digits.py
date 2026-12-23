@@ -32,6 +32,10 @@ DATE_RE = re.compile(f"[{_D}]{{1,4}}\\s*[/:\\-]\\s*[{_D}]{{1,4}}(\\s*[/:\\-]\\s*
 _TO_ASCII = str.maketrans(ARABIC_INDIC + EASTERN_ARABIC, ASCII * 2)
 _TO_ARABIC = str.maketrans(ASCII + EASTERN_ARABIC, ARABIC_INDIC * 2)
 _NUMBER_RE = re.compile(f"[{_D}OoIl][{_D}OoIl.,٫٬/:\\-]*")
+# A letter that must be a misread digit: between digits (2O25), or first in a number that has a separator (l5/03) or two
+# more digits and is not a capital, as in codes such as O157 or I95.
+_LETTER_IN_NUMBER = re.compile(f"(?<=[{_D}.,٫٬/:\\-])[OoIl]+(?=[{_D}])|^[OoIl](?=[{_D}]+[.,٫٬/:\\-][{_D}])|^[ol](?=[{_D}]{{2}})")
+_LETTER_DIGIT = str.maketrans("OoIl", "0011")
 _BIDI_MARKS = re.compile("[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]")
 
 
@@ -63,8 +67,11 @@ def _fix_number(m: re.Match) -> str:
     token = m.group(0)
     if not has_digits(token):  # a lone 'O' or 'l' is a letter, not a digit
         return token
-    token = re.sub("[Oo]", "0", token)
-    token = re.sub("[Il]", "1", token)
+    before, after = m.string[:m.start()][-1:], m.string[m.end():][:1]
+    if not before.isalpha() and not after.isalpha():  # part of a word or a code (Model3, H2O, ISO9001): leave its letters
+        token = _LETTER_IN_NUMBER.sub(lambda c: c.group().translate(_LETTER_DIGIT), token)
+        if len(DIGIT_RE.findall(token)) > 1:  # 10O, 1O5O
+            token = re.sub(f"(?<=[{_D}])[Oo]+$", lambda c: "0" * len(c.group()), token)
     # One number, one style: the majority wins (Tesseract mixes '١١1').
     style = digit_style(token)
     if style == "arabic_indic":

@@ -54,9 +54,10 @@ class OCR:
             pipeline(self.clean)  # an unknown name fails here, not on the first page
         #: Why "auto" chose this engine (None when the engine was named).
         self.auto_reason: str | None = None
-        base, sep, variant = engine.strip().partition(":")  # hf:<org>/<repo> keeps its case (Hugging Face ids do)
-        self.engine: Engine = self._pick(base.lower() + sep + (variant if base.lower() == "hf" else variant.lower()),
-                                          device)
+        base, sep, variant = engine.strip().partition(":")
+        # Names on Hugging Face, a cloud provider or your own server keep their case (vLLM: Qwen/Qwen3-VL-8B-Instruct)
+        exact = base.lower() in ("hf", "server") or getattr(ENGINES.get(base.lower()), "cloud", False)
+        self.engine: Engine = self._pick(base.lower() + sep + (variant if exact else variant.lower()), device)
 
     def _pick(self, name: str, device: str) -> Engine:
         if name != "auto":
@@ -96,8 +97,9 @@ class OCR:
             return
         from . import prompts
 
-        self.engine.prompt = self._prompt or prompts.saved(prompts.key(self.engine.name, self.engine.variant)) \
-            or default
+        own = self._prompt or prompts.saved(prompts.key(self.engine.name, self.engine.variant))
+        finish = getattr(getattr(self.engine, "cls", type(self.engine)), "finish_prompt", None)
+        self.engine.prompt = (finish(own) if finish else own) if own else default
 
     def read_images(self, images: list) -> Result:
         """OCR page images (a list of PIL images, or open_pages()). `read()` is open_pages() + this."""

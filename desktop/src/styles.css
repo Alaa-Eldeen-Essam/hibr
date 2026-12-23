@@ -425,3 +425,11 @@ pre.code { margin: 0; padding: 16px; font: 12.5px/1.55 ui-monospace, "Cascadia C
 .unread { display: grid; gap: 6px; justify-items: start; padding: 18px 16px; } .unread .row { margin-top: 8px; }
 @media (max-width: 1400px) { .topbar > .select { width: 168px; } .input.pages { width: 124px; } .topbar { gap: 8px; padding-inline: 20px; } .file-chip { max-width: 210px; } }
 @media (max-width: 1400px) { .pane-head { gap: 6px; padding-inline: 12px; } .pane-head .tab { padding-inline: 9px; } .pane-head .tabs { margin-inline-start: 0 !important; } }
+
+.keep { display: contents; } .keep[hidden] { display: none; }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.cmp-fields { display: flex; flex-direction: column; gap: 12px; } .cmp-fields .scroll { overflow-x: auto; }
+.cmp-fields table { width: 100%; border-collapse: collapse; } .cmp-fields tr { border-bottom: 1px solid var(--line); }
+.cmp-fields th, .cmp-fields td { text-align: start; padding: 9px 12px 9px 0; vertical-align: top; overflow-wrap: anywhere; min-width: 120px; }
+.cmp-fields th { font-weight: 500; color: var(--muted); } .cmp-fields .state { text-align: end; white-space: nowrap; }
+.cmp-fields .none { color: var(--faint); } .cmp-fields td.odd { color: var(--warn); font-weight: 600; }

@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import unicodedata
 import zlib
 from pathlib import Path
 
@@ -66,10 +67,23 @@ _FONT_CANDIDATES = [
 ]
 
 
+_reportlab_map: list = []
+
+
+def _unicode_map(fontname, subset) -> str:
+    """reportlab writes characters past U+FFFF (rare Chinese characters, emoji) as five hex digits, which readers take for
+    another character. PDF wants UTF-16 there."""
+    return re.sub(r"<([0-9A-F]{5,6})>", lambda m: f"<{chr(int(m.group(1), 16)).encode('utf-16-be').hex().upper()}>",
+                  _reportlab_map[-1](fontname, subset))
+
+
 def _font() -> str:
-    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase import pdfmetrics, ttfonts
     from reportlab.pdfbase.ttfonts import TTFont
 
+    if ttfonts.makeToUnicodeCMap is not _unicode_map:
+        _reportlab_map.append(ttfonts.makeToUnicodeCMap)
+        ttfonts.makeToUnicodeCMap = _unicode_map
     if "HibrText" in pdfmetrics.getRegisteredFontNames():
         return "HibrText"
     for path in _FONT_CANDIDATES:
@@ -77,6 +91,19 @@ def _font() -> str:
             pdfmetrics.registerFont(TTFont("HibrText", path))
             return "HibrText"
     raise HibrError("No Unicode TrueType font found for the PDF text layer; set HIBR_PDF_FONT to a .ttf file")
+
+
+def _cover(font: str, text: str) -> None:
+    """Give every character the font lacks (Chinese, Japanese, Hindi, Thai, ... in Arial) a stand-in shape. The text is
+    invisible, so only its Unicode value matters: without this it would be left out and could not be searched or copied."""
+    from reportlab.pdfbase import pdfmetrics
+
+    face = pdfmetrics.getFont(font).face
+    for ch in set(text):
+        code = ord(ch)
+        if code not in face.charToGlyph and ch.isprintable():
+            face.charToGlyph[code] = face.charToGlyph[ord("x")]
+            face.charWidths[code] = 0 if unicodedata.combining(ch) else 1000 if unicodedata.east_asian_width(ch) in "WF" else 500
 
 
 def _row_directions(rows: list[tuple]) -> list[bool]:
@@ -167,6 +194,7 @@ def searchable_pdf(result: Result, images: list[Image.Image], dpi: int = 200) ->
                 else:  # engines without boxes (e.g. Nuqta): stack lines from the top, still searchable
                     rows.append((row, 12.0, w - 12.0, h - unboxed_y - 10, h - unboxed_y + 2, False))
                     unboxed_y -= 12
+        _cover(font, "".join(r[0] for r in rows))
         for (row, x1, x2, y1, y2, fit), rtl in zip(rows, _row_directions(rows)):
             _draw_words(text, pdf, font, row, x1, x2, h - y2 + (y2 - y1) * 0.2, max(1.0, (y2 - y1) * 0.8), fit, rtl)
         pdf.drawText(text)

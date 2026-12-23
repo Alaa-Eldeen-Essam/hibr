@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, inTauri, native, openLink, type KeyStatus, type UpdateInfo, type ModelServer, type ServerSuggestion, type CacheStats } from "../api";
+import { api, ApiError, inTauri, native, openLink, type KeyStatus, type UpdateInfo, type ModelServer, type ServerSuggestion, type CacheStats, type Corrections, saveFile } from "../api";
 import type { Ctx, Settings as S } from "../App";
 import { CloudModelPicker } from "../components/CloudModelPicker";
 
@@ -33,6 +33,9 @@ export function Settings({ ctx }: { ctx: Ctx }) {
   const serverKey = keys.find((k) => k.provider === "server");
   const [cacheInfo, setCacheInfo] = useState<CacheStats | null>(null);
   useEffect(() => { if (ctx.server === "ok") api.cacheStats().then(setCacheInfo).catch(() => {}); }, [ctx.server]);
+
+  const [fixed, setFixed] = useState<Corrections | null>(null);
+  useEffect(() => { if (ctx.server === "ok") api.corrections().then(setFixed).catch(() => {}); }, [ctx.server]);
 
   // Get a vision model into Ollama from here (POST /api/server/pull), with progress and cancel.
   const [suggest, setSuggest] = useState<ServerSuggestion[]>([]);
@@ -147,6 +150,22 @@ export function Settings({ ctx }: { ctx: Ctx }) {
                       const r = await api.clearCache(); ctx.toast(`Removed ${r.removed} cached page(s)`); setCacheInfo(await api.cacheStats());
                     }}>Clear cache</button>
                   </div>
+                </div>
+                <div className="panel">
+                  <h2>Corrections as training data</h2>
+                  <label className="opt"><input type="checkbox" checked={fixed?.enabled ?? false} disabled={!fixed}
+                           onChange={async (e) => setFixed(await api.keepCorrections(e.target.checked).catch(() => fixed))} />
+                    <span><b>Keep the lines I correct</b><small>When you fix a line in Read, its picture and right text are saved in the models folder. They never leave this computer.</small></span></label>
+                  {!!fixed?.count && <div className="row">
+                    <span className="grow">{fixed.count.toLocaleString()} line{fixed.count === 1 ? "" : "s"} kept</span>
+                    <button className="btn" title="Pictures and texts, as Hugging Face and PaddleOCR training read them" onClick={async () => {
+                      try { if (await saveFile("hibr-corrections.zip", await api.exportCorrections(), "ZIP", "zip")) ctx.toast("Saved"); }
+                      catch (e) { ctx.toast((e as ApiError).message); }
+                    }}>Export</button>
+                    <button className="btn ghost danger" onClick={async () => {
+                      if (!confirm(`Delete ${fixed.count} corrected line(s)? This cannot be undone.`)) return;
+                      await api.clearCorrections(); setFixed(await api.corrections());
+                    }}>Delete</button></div>}
                 </div>
               </div>
             </>)}

@@ -29,7 +29,7 @@ from pydantic import BaseModel
 
 from . import __version__, config
 from .errors import EngineNotInstalled, HibrError, ModelNotInstalled, NoEngine, UnsupportedLanguage
-from .inputs import change_pages, open_pages
+from .inputs import change_pages, open_pages, parse_pages
 from .result import Line, Page, Result
 from .ocr import OCR, list_engines
 
@@ -46,15 +46,49 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(tauri://localhost|http
 
 _pool: dict[tuple, tuple[OCR, threading.Lock]] = {}
 _pool_lock = threading.Lock()
+MAX_LOADED = 8  # engines kept loaded; the one used longest ago goes first
 
 
 def _engine(name: str, langs: str, device: str) -> tuple[OCR, threading.Lock]:
     """One loaded OCR per (engine, languages, device). Engines are not thread-safe: each has its own lock."""
-    key = (name.lower(), langs.lower().replace(" ", ""), device)
+    key = (name.strip(), langs.lower().replace(" ", ""), device)
+    old = []
     with _pool_lock:
-        if key not in _pool:
+        if key in _pool:
+            _pool[key] = _pool.pop(key)  # the last one is the one used last
+        else:
             _pool[key] = (OCR(name, langs=langs, device=device), threading.Lock())
-        return _pool[key]
+            for k in list(_pool)[:-MAX_LOADED]:  # every engine and language set keeps its models in memory
+                if not _pool[k][1].locked():
+                    old.append(_pool.pop(k)[0].engine)
+        found = _pool[key]
+    for engine in old:
+        if hasattr(engine, "close"):  # it lives in its pack's worker, which may be busy: don't wait for it
+            threading.Thread(target=engine.close, daemon=True).start()
+    return found
+
+
+def _forget(*names: str) -> None:
+    """Build these engines again at their next use: their key, model or default changed."""
+    with _pool_lock:
+        for k in [k for k in _pool if k[0].split(":")[0].lower() in names]:
+            del _pool[k]
+
+
+def _prepare(reader: OCR, refine_numbers: bool = False, fix_digits: bool = True, layout: bool = False, raw: bool = False,
+             prompt: Optional[str] = None, cache: bool = True) -> OCR:
+    """Set every option for this request: a loaded reader still has those of the request before."""
+    reader.refine_numbers, reader.fix_digits, reader.layout = refine_numbers, fix_digits, layout
+    reader.keep_raw, reader._prompt, reader.cache = raw, prompt or None, cache
+    return reader
+
+
+def _attachment(name: str) -> dict:
+    """The header that names a download; names in any script (RFC 6266), which plain headers can't hold."""
+    from urllib.parse import quote
+
+    plain = "".join(c if " " <= c < "\x7f" and c not in '"\\' else "_" for c in name)
+    return {"Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"}
 
 
 def _http_error(e: Exception) -> HTTPException:
@@ -88,16 +122,6 @@ def _result_from_json(text: str) -> Result:
         return Result(engine=str(r.get("engine", "")), languages=list(r.get("languages", [])), pages=pages)
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise HTTPException(422, f"result is not a Hibr result: {e}")
-
-
-def _pages(spec: Optional[str]):
-    if not spec:
-        return None
-    out = []
-    for part in spec.split(","):
-        a, _, b = part.strip().partition("-")
-        out.extend(range(int(a) - 1, int(b or a)))
-    return out
 
 
 async def _upload_bytes(file: UploadFile) -> bytes:
@@ -199,6 +223,7 @@ def put_cloud_model(provider: str, body: CloudModelBody):
     if provider not in cloud_models.PROVIDERS:
         raise HTTPException(404, f"no model list for {provider}")
     cloud_models.save(provider, body.model)
+    _forget(provider)
     s = cloud_models.saved(provider)
     return {"provider": provider, "saved": s, "model": s or cloud_models.engine_class(provider).default_variant}
 
@@ -352,6 +377,7 @@ def pull(req: PullRequest):
                 how = fetch(s, progress)
                 events.put({"status": how, "file": s.dest.name, "completed": s.size, "total": s.size})
             pkg.post_install()
+            _forget("auto")  # the new model may be the better choice
             events.put({"status": "success", "name": pkg.name, "size": pkg.disk_size()})
         except Exception as e:
             events.put({"status": "error", "error": f"{type(e).__name__}: {e}"})
@@ -409,6 +435,7 @@ def packs_install(req: PackRequest):
         try:
             for line in packs.install(req.pack):
                 events.put({"status": "line", "line": line[:300]})
+            _forget("auto", req.pack, f"{req.pack}-vl")
             events.put({"status": "success", "pack": req.pack, "restart": False})  # its own env: no restart
         except Exception as e:
             events.put({"status": "error", "error": f"{type(e).__name__}: {e}"})
@@ -629,9 +656,7 @@ def start_watch(req: WatchRequest, request: Request):
         images = _cleaned(open_pages(f), req.clean)
         reader, lock = _engine(req.engine, req.langs, "auto")
         with lock:
-            reader.refine_numbers, reader.fix_digits, reader.layout, reader.keep_raw = False, True, False, False
-            reader._prompt, reader.cache = None, True
-            return reader.read_images(images), images
+            return _prepare(reader).read_images(images), images
 
     def on(f, error):
         files.append({"name": str(f.relative_to(folder)), "error": error, "time": time.time(),
@@ -678,6 +703,72 @@ def cache_clear():
     return {"removed": cache.clear()}
 
 
+# ---------------------------------------------------------------- corrected lines, as training data
+
+
+class KeepCorrections(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/corrections")
+def get_corrections():
+    """Are corrected lines kept, how many there are, and where: {enabled, count, folder}."""
+    from . import corrections
+
+    return corrections.status()
+
+
+@app.put("/api/corrections")
+def put_corrections(req: KeepCorrections):
+    """Start or stop keeping corrected lines. What is there stays."""
+    from . import corrections
+
+    corrections.enable(req.enabled)
+    return corrections.status()
+
+
+@app.post("/api/corrections")
+def add_correction(file: UploadFile = File(...), page: int = Form(1), box: str = Form(...), text: str = Form(...), was: str = Form(""),
+                   engine: str = Form(""), langs: str = Form(""), clean: Optional[str] = Form(None)):
+    """Keep one corrected line as a picture and its right text, when this is switched on. box: "x1,y1,x2,y2" in page
+    pixels, as in the result; clean: the clean-up the page was read with."""
+    from . import corrections
+
+    if not corrections.enabled():
+        raise HTTPException(409, "Keeping corrections is off. Switch it on in Settings or with `hibr corrections on`")
+    try:
+        corners = [float(v) for v in box.split(",")]
+        if len(corners) != 4:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(422, "box needs x1,y1,x2,y2")
+    try:
+        image = _cleaned(open_pages(_upload_now(file), [page - 1]), clean)[0]
+        kept = corrections.save(image, corners, text, was, engine, [x for x in langs.split(",") if x])
+    except Exception as e:
+        raise _http_error(e)
+    return {"kept": bool(kept), **corrections.status()}
+
+
+@app.get("/api/corrections/export")
+def export_corrections():
+    """Every kept line as a zip: images, metadata.jsonl (Hugging Face imagefolder) and rec_gt.txt (PaddleOCR)."""
+    from . import corrections
+
+    try:
+        return Response(corrections.export(), media_type="application/zip", headers=_attachment("hibr-corrections.zip"))
+    except HibrError as e:
+        raise _http_error(e)
+
+
+@app.delete("/api/corrections")
+def clear_corrections():
+    """Delete every kept line."""
+    from . import corrections
+
+    return {"removed": corrections.clear()}
+
+
 # ---------------------------------------------------------------- cloud keys
 
 
@@ -702,9 +793,7 @@ def put_key(provider: str, req: KeyRequest):
     if not req.key.strip():
         raise HTTPException(422, "empty key")
     keys.set_key(provider, req.key)
-    with _pool_lock:  # engines built without a key must be rebuilt
-        for k in [k for k in _pool if k[0].split(":")[0] == provider]:
-            del _pool[k]
+    _forget(provider)  # an engine keeps the key it was made with
     return {"provider": provider, "masked": keys.mask(req.key.strip())}
 
 
@@ -712,10 +801,15 @@ def put_key(provider: str, req: KeyRequest):
 def delete_key(provider: str):
     from . import keys
 
-    return {"removed": keys.remove(provider)}
+    removed = keys.remove(provider)
+    _forget(provider)  # an engine already loaded would go on using the deleted key
+    return {"removed": removed}
 
 
 # ---------------------------------------------------------------- OCR
+
+
+FORMATS = ("json", "text", "md", "pdf", "hocr", "alto", "page")
 
 
 @app.post("/api/ocr")
@@ -740,22 +834,23 @@ def ocr(file: UploadFile = File(...),
     default; see /api/prompts).
     cache: false reads again even when this page was read before with the same engine and settings.
     clean: clean each page up first ("basic": straighten and contrast); boxes are then in the cleaned page."""
+    if format not in FORMATS:  # before the reading, which may take minutes
+        raise HTTPException(422, f"format must be one of {', '.join(FORMATS)}")
     data = _upload_now(file)
     try:
-        images = open_pages(data, _pages(pages))
+        images = open_pages(data, parse_pages(pages))
+        if format == "page" and len(images) != 1:
+            raise HTTPException(422, "PAGE XML holds one page: ask for one with pages=N")
         images = _cleaned(images, clean)  # here, so a searchable PDF and a region re-read use the pages the boxes are on
         reader, lock = _engine(engine, langs, device)
         with lock:
-            reader.refine_numbers, reader.fix_digits, reader.layout = refine_numbers, fix_digits, layout
-            reader.keep_raw = raw
-            reader._prompt = prompt or None
-            reader.cache = cache
+            _prepare(reader, refine_numbers, fix_digits, layout, raw, prompt, cache)
             if region:
                 box = [float(v) for v in region.split(",")]
                 if len(box) != 4 or len(images) != 1:
                     raise HTTPException(422, "region needs x1,y1,x2,y2 and exactly one page (pages=N)")
                 page = reader.read_region(images[0], box)
-                page.index = (_pages(pages) or [0])[0]
+                page.index = (parse_pages(pages) or [0])[0]
                 result = Result(engine=reader.name, languages=reader.langs, pages=[page])
             else:
                 result = reader.read_images(images)
@@ -764,7 +859,7 @@ def ocr(file: UploadFile = File(...),
 
             stem = (file.filename or "document").rsplit(".", 1)[0]
             return Response(searchable_pdf(result, images), media_type="application/pdf",
-                            headers={"Content-Disposition": f'attachment; filename="{stem}.ocr.pdf"'})
+                            headers=_attachment(f"{stem}.ocr.pdf"))
     except HTTPException:
         raise
     except Exception as e:
@@ -777,11 +872,7 @@ def ocr(file: UploadFile = File(...),
         body = result.to_hocr() if format == "hocr" else result.to_alto()
         return Response(body, media_type="text/html; charset=utf-8" if format == "hocr" else "application/xml")
     if format == "page":
-        if len(result.pages) != 1:
-            raise HTTPException(422, "PAGE XML holds one page: ask for one with pages=N")
         return Response(result.to_page_xml(0, file.filename or "page.png"), media_type="application/xml")
-    if format != "json":
-        raise HTTPException(422, "format must be json, text, md, pdf, hocr, alto or page")
     return {**result.to_dict(), "text": result.text, "markdown": result.to_markdown(), "seconds": result.seconds,
             "auto_reason": reader.auto_reason}
 
@@ -801,7 +892,7 @@ def pdf_from_result(file: UploadFile = File(...), result: str = Form(...), clean
         raise _http_error(e)
     stem = (file.filename or "document").rsplit(".", 1)[0]
     return Response(body, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{stem}.ocr.pdf"'})
+                    headers=_attachment(f"{stem}.ocr.pdf"))
 
 
 def _field_names(text: str) -> list[str]:
@@ -834,11 +925,33 @@ async def fields(file: UploadFile = File(...), fields: str = Form(""), langs: st
         if list:
             more, check = named_list(list)
             names += more
-        r = await run_in_threadpool(extract, data, names, langs, engine, _pages(pages), clean=clean, read=read,
+        r = await run_in_threadpool(extract, data, names, langs, engine, parse_pages(pages), clean=clean, read=read,
                                     use_cache=cache, check=check, finish=finisher(list) if list else None)
     except Exception as e:
         raise _http_error(e)
     return r.to_dict()
+
+
+@app.post("/api/fields/compare")
+def fields_compare(file: UploadFile = File(...), fields: str = Form(""), engines: str = Form(...), langs: str = Form("en"),
+                   pages: Optional[str] = Form(None), clean: Optional[str] = Form(None), cache: bool = Form(True)):
+    """The same named fields from several engines, disagreements first: {engines, rows: [{name, verdict, values: {engine:
+    {value, page, box, ...}}}], errors: {engine: why}}. verdict: number (digits differ), missing, text or same.
+    Engines that only transcribe join with what they read where the value is printed."""
+    from .compare import compare_fields
+
+    data = _upload_now(file)
+
+    def read(name: str) -> Result:
+        reader, lock = _engine(name, langs, "auto")
+        with lock:
+            return _prepare(reader, cache=cache).read_images(_cleaned(open_pages(data, parse_pages(pages)), clean))
+
+    try:
+        return compare_fields(data, _field_names(fields), engines.split(","), langs, parse_pages(pages), clean=clean,
+                              use_cache=cache, read=read).to_dict()
+    except Exception as e:
+        raise _http_error(e)
 
 
 @app.post("/api/export")
@@ -877,7 +990,7 @@ def preview(file: UploadFile = File(...), max_pages: int = Form(20), width: int 
 
     data = _upload_now(file)
     try:
-        images = open_pages(data, _pages(pages))
+        images = open_pages(data, parse_pages(pages))
         shown = _cleaned(images[:max_pages], clean)
     except Exception as e:
         raise _http_error(e)
@@ -893,14 +1006,14 @@ def preview(file: UploadFile = File(...), max_pages: int = Form(20), width: int 
 
 
 @app.post("/api/compare")
-async def compare(file: UploadFile = File(...),
-                  engines: str = Form(..., description="Comma-separated, e.g. surya,nuqta,tesseract"),
-                  langs: str = Form("en"),
-                  pages: Optional[str] = Form("1"),
-                  device: str = Form("auto")):
-    data = await _upload_bytes(file)
+def compare(file: UploadFile = File(...),
+            engines: str = Form(..., description="Comma-separated, e.g. surya,nuqta,tesseract"),
+            langs: str = Form("en"),
+            pages: Optional[str] = Form("1"),
+            device: str = Form("auto")):
+    data = _upload_now(file)
     try:
-        images = open_pages(data, _pages(pages))
+        images = open_pages(data, parse_pages(pages))
     except Exception as e:
         raise _http_error(e)
     out = []
@@ -908,7 +1021,7 @@ async def compare(file: UploadFile = File(...),
         try:
             reader, lock = _engine(name, langs, device)
             with lock:
-                result = reader.read_images(images)
+                result = _prepare(reader).read_images(images)
             out.append({"engine": name, "text": result.text, "seconds": result.seconds,
                         "pages": result.to_dict()["pages"]})
         except Exception as e:
@@ -960,4 +1073,11 @@ def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
     from . import addons
 
     addons.register(app)
+    if host in ("127.0.0.1", "localhost"):
+        # A web page can point its own domain at 127.0.0.1 and would then pass for this computer. Its Host header is
+        # still that domain, so only these names are answered. HIBR_ALLOWED_HOSTS adds more, e.g. behind a proxy.
+        from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+        more = [h.strip() for h in os.environ.get("HIBR_ALLOWED_HOSTS", "").split(",") if h.strip()]
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "host.docker.internal", *more])
     uvicorn.run(app, host=host, port=port, log_level="info")

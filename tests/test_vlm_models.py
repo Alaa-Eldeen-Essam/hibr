@@ -1,4 +1,6 @@
 """The document OCR models run by llama.cpp: catalog entries, prompts from their cards, and parsing their answers."""
+import contextlib
+
 from hibr.engines import ENGINES
 from hibr.engines.vlm import GGUF_OCR, parse_vlm_answer
 from hibr.registry.catalog import CATALOG, GGUF, resolve
@@ -88,7 +90,7 @@ def test_nuqta_drops_its_image_placeholder(monkeypatch):
     class Server:
         def chat(self, image, prompt):
             return "<img>image here</img> جمهورية مصر العربية  بطاقة\nالهرم - الجيزة\n<IMG>"
-    monkeypatch.setattr(vlm, "get_server", lambda package: Server())
+    monkeypatch.setattr(vlm, "using", lambda package: contextlib.nullcontext(Server()))
     eng = vlm.Nuqta.__new__(vlm.Nuqta)
     eng.package = None
     assert [l.text for l in eng.read_image(None)] == ["جمهورية مصر العربية بطاقة", "الهرم - الجيزة"]

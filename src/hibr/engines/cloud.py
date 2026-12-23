@@ -10,6 +10,7 @@ any OpenAI-compatible server you run yourself (Ollama, LM Studio, vLLM, llama.cp
 from __future__ import annotations
 
 import base64
+import http.client
 import io
 import json
 import math
@@ -55,10 +56,26 @@ def post_json(url: str, body: dict, headers: dict, provider: str) -> dict:
         raise HibrError(f"{provider} error {e.code}: {detail}") from e
     except urllib.error.URLError as e:
         raise HibrError(f"Could not reach {provider}: {e.reason}") from e
+    except TimeoutError as e:
+        raise HibrError(f"{provider} did not answer within {TIMEOUT // 60} minutes") from e
+    except (OSError, http.client.HTTPException) as e:
+        raise HibrError(f"The connection to {provider} broke: {e or type(e).__name__}") from e
+    except ValueError as e:
+        raise HibrError(f"{provider} did not answer with JSON; is the address right?") from e
 
 
 class CloudEngine(Engine):
     cloud: ClassVar[bool] = True
+    #: How the model must answer, so every line has its box. Added to a user's own prompt that does not say it.
+    answer_format: ClassVar[str | None] = None
+
+    @classmethod
+    def finish_prompt(cls, own: str) -> str:
+        """The user's own prompt, plus the answer format when it asks for no boxes itself."""
+        if not cls.answer_format or re.search(r"box_2d|bbox", own):
+            return own
+        return f"{own.rstrip()}\n\n{cls.answer_format}"
+
     provider: ClassVar[str]
 
     def __init__(self, langs, device: str = "auto", variant: str | None = None):
@@ -121,12 +138,15 @@ class MistralOCR(CloudEngine):
     def read_image(self, image):
         if "ocr" not in self.variant:
             return self._chat(image)
-        body = {"model": self.variant, "include_image_base64": False,
+        body = {"model": self.variant, "include_image_base64": False, "include_blocks": True,
                 "document": {"type": "image_url", "image_url": f"data:image/png;base64,{_png_b64(image)}"}}
+        if not re.search(r"25\d\d$|ocr-[23]\b", self.variant):  # blocks and their confidence came with OCR 4
+            body["confidence_scores_granularity"] = "block"
         out = post_json("https://api.mistral.ai/v1/ocr", body, {"Authorization": f"Bearer {self.key}"}, "mistral")
         self.last_raw = out
         pages = out.get("pages") or []
-        return markdown_to_lines("\n\n".join(_inline_tables(p) for p in pages))
+        return [ln for p in pages for ln in
+                mistral_blocks(p, image.width, image.height) or markdown_to_lines(_inline_tables(p))]
 
     def _chat(self, image):
         """Vision chat model (Mistral Medium, Small, Ministral): same prompt and JSON lines as Gemini."""
@@ -138,6 +158,36 @@ class MistralOCR(CloudEngine):
                         {"Authorization": f"Bearer {self.key}"}, "mistral")
         self.last_raw = out
         return gemini_lines(chat_text(out, "mistral"), image.width, image.height)
+
+
+_MISTRAL_LABEL = {"title": "Title", "table": "Table", "equation": "Formula", "caption": "Caption", "code": "Code",
+                  "header": "PageHeader", "footer": "PageFooter", "signature": "Signature"}
+
+
+def mistral_blocks(page: dict, width: int, height: int) -> list[Line]:
+    """OCR 4's blocks (paragraphs, titles, tables, ...) in reading order, with their boxes on our page and their average
+    confidence. Older models give none. A block of several lines shares its height evenly between them."""
+    size = page.get("dimensions") or {}
+    sx, sy = width / (size.get("width") or width), height / (size.get("height") or height)
+    tables = {t.get("id"): t.get("content", "") for t in page.get("tables") or []}
+    lines: list[Line] = []
+    for b in page.get("blocks") or []:
+        content = tables.get(b.get("table_id")) or b.get("content") or ""
+        parts = plain_lines(content)
+        try:
+            x1, y1, x2, y2 = (float(b[k]) for k in ("top_left_x", "top_left_y", "bottom_right_x", "bottom_right_y"))
+            box = (x1 * sx, y1 * sy, x2 * sx, y2 * sy)
+        except (KeyError, TypeError, ValueError):
+            box = None
+        sure = (b.get("confidence_scores") or {}).get("average_content_confidence_score")
+        for i, ln in enumerate(parts):
+            if box:
+                h = (box[3] - box[1]) / len(parts)
+                ln.bbox = (box[0], box[1] + i * h, box[2], box[1] + (i + 1) * h)
+            ln.confidence = sure
+            ln.label = ln.label or _MISTRAL_LABEL.get(b.get("type", ""))
+            lines.append(ln)
+    return lines
 
 
 def _inline_tables(page: dict) -> str:
@@ -152,32 +202,59 @@ def _inline_tables(page: dict) -> str:
 
 # ---------------------------------------------------------------- Gemini
 
-GEMINI_PROMPT = (
-    "Transcribe every line of text in this document image exactly as written, in reading order "
-    "(right to left for Arabic, Persian, Hebrew and Urdu). Do not translate or correct anything. "
+LINES_FORMAT = (
     "Return a JSON array; one item per line with: \"text\" (the line), \"box_2d\" ([ymin, xmin, ymax, xmax] "
     "normalised to 0-1000) and \"label\" (one of Title, SectionHeader, Text, Table, PageHeader, PageFooter, Caption). "
     "For a table, return one item whose text is the whole table in Markdown (| a | b |) and label Table."
 )
+GEMINI_PROMPT = (
+    "Transcribe every line of text in this document image exactly as written, in reading order "
+    "(right to left for Arabic, Persian, Hebrew and Urdu). Do not translate or correct anything. " + LINES_FORMAT)
+
+
+def _items(text: str) -> list[dict] | None:
+    """The line items of a JSON reply: a list, or {"lines": [...]}. A reply cut off at the model's length limit, or with
+    words around the JSON, still gives every complete item. None when there is no JSON in it."""
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        got = json.loads(raw)
+        if isinstance(got, dict):
+            got = got["lines"] if isinstance(got.get("lines"), list) else [got] if "text" in got else []
+        return [it for it in got if isinstance(it, dict)] if isinstance(got, list) else None
+    except ValueError:
+        pass
+    found, at, decoder = [], raw.find("{"), json.JSONDecoder()
+    while at >= 0:
+        try:
+            it, end = decoder.raw_decode(raw, at)
+        except ValueError:
+            end = at + 1
+        else:
+            if isinstance(it.get("lines"), list):
+                return [x for x in it["lines"] if isinstance(x, dict)]
+            if "text" in it:
+                found.append(it)
+        at = raw.find("{", end)
+    return found or None
+
+
+def _numbers(it: dict, *names: str) -> list[float] | None:
+    """The first of these keys that holds a box of four numbers."""
+    return next((it[n] for n in names if isinstance(it.get(n), list) and len(it[n]) == 4
+                 and all(isinstance(v, (int, float)) for v in it[n])), None)
 
 
 def gemini_lines(text: str, width: int, height: int) -> list[Line]:
     """Parse a JSON lines reply (a list, or {"lines": [...]}); fall back to plain lines if it is not JSON."""
-    raw = text.strip()
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
-    try:
-        items = json.loads(raw)
-    except ValueError:
+    items = _items(text)
+    if items is None:
         return plain_lines(text)
-    if isinstance(items, dict):
-        items = items.get("lines", [])
     lines = []
-    for it in items if isinstance(items, list) else []:
-        if not isinstance(it, dict) or not str(it.get("text", "")).strip():
+    for it in items:
+        if not str(it.get("text") or "").strip():
             continue
-        box = it.get("box_2d")
         bbox = None
-        if isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box):
+        if box := _numbers(it, "box_2d"):
             ymin, xmin, ymax, xmax = box
             bbox = (xmin / 1000 * width, ymin / 1000 * height, xmax / 1000 * width, ymax / 1000 * height)
         lines.append(Line(str(it["text"]).strip(), bbox, None, it.get("label") or None))
@@ -205,12 +282,16 @@ class Gemini(CloudEngine):
             raise HibrError(f"gemini returned no text ({reason})")
         parts = out["candidates"][0].get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts)
+        why = out["candidates"][0].get("finishReason") or "STOP"
+        if not text.strip() and why != "STOP":  # a blank page gives an empty list; this is no answer at all
+            raise HibrError(f"gemini gave no text for this page ({why})")
         return gemini_lines(text, image.width, image.height)
 
 
 # ---------------------------------------------------------------- OpenAI-compatible chat APIs
 
-JSON_OBJECT_PROMPT = GEMINI_PROMPT + ' Wrap the array in a JSON object: {"lines": [...]}.'
+_IN_OBJECT = ' Wrap the array in a JSON object: {"lines": [...]}.'
+JSON_OBJECT_PROMPT = GEMINI_PROMPT + _IN_OBJECT
 
 
 def chat_text(out: dict, provider: str) -> str:
@@ -221,6 +302,11 @@ def chat_text(out: dict, provider: str) -> str:
     content = choices[0].get("message", {}).get("content") or ""
     if isinstance(content, list):
         content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
+    if not content.strip():
+        why = choices[0].get("message", {}).get("refusal") or {"length": "it reached its length limit first", "content_filter":
+              "its content filter stopped it"}.get(choices[0].get("finish_reason"))
+        if why:
+            raise HibrError(f"{provider} gave no text for this page: {why}")
     return content
 
 
@@ -287,14 +373,15 @@ class Server(OpenAICompatible):
 
 # ---------------------------------------------------------------- Anthropic Claude
 
-CLAUDE_PROMPT = (
-    "Transcribe every line of text in this document image exactly as written, in reading order "
-    "(right to left for Arabic, Persian, Hebrew and Urdu). Do not translate or correct anything. "
+CLAUDE_FORMAT = (
     "The image is {w} x {h} pixels. Return only a JSON object {\"lines\": [...]}; one item per line with: "
     "\"text\" (the line), \"bbox\" ([x1, y1, x2, y2] in pixels of this image, origin top left) and \"label\" "
     "(one of Title, SectionHeader, Text, Table, PageHeader, PageFooter, Caption). "
     "For a table, return one item whose text is the whole table in Markdown (| a | b |) and label Table."
 )
+CLAUDE_PROMPT = (
+    "Transcribe every line of text in this document image exactly as written, in reading order "
+    "(right to left for Arabic, Persian, Hebrew and Urdu). Do not translate or correct anything. " + CLAUDE_FORMAT)
 #: Models that accept the server-side refusal fallback; others do not take the parameter.
 CLAUDE_FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
 #: Claude 4.7 and later process images up to 2576 px / 4784 visual tokens; older models up to 1568 / 1568.
@@ -325,20 +412,15 @@ def claude_image_size(width: int, height: int, max_edge: int, max_tokens: int) -
 
 def pixel_lines(text: str, scale_x: float, scale_y: float) -> list[Line]:
     """Parse {"lines": [{"text", "bbox": [x1, y1, x2, y2], "label"}]} and scale the boxes to the original page."""
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
-    try:
-        items = json.loads(raw)
-    except ValueError:
+    items = _items(text)
+    if items is None:
         return plain_lines(text)
-    if isinstance(items, dict):
-        items = items.get("lines", [])
     lines = []
-    for it in items if isinstance(items, list) else []:
-        if not isinstance(it, dict) or not str(it.get("text", "")).strip():
+    for it in items:
+        if not str(it.get("text") or "").strip():
             continue
-        box = it.get("bbox")
         bbox = None
-        if isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box):
+        if box := _numbers(it, "bbox"):
             x1, y1, x2, y2 = box
             bbox = (x1 * scale_x, y1 * scale_y, x2 * scale_x, y2 * scale_y)
         lines.append(Line(str(it["text"]).strip(), bbox, None, it.get("label") or None))
@@ -635,8 +717,13 @@ def ocrspace_lines(out: dict, scale: float = 1.0) -> list[Line]:
     return lines
 
 
-# Default prompts of the cloud chat engines (editable, see hibr.prompts). They ask for JSON lines with boxes; an
+# Default prompts of the cloud chat engines (editable, see hibr.prompts). They ask for JSON lines with boxes, and an
+# edited prompt gets that format added (not for your own server: a small OCR model may need its own short prompt). An
 # answer in another format is still read, as plain lines without boxes.
+Gemini.answer_format = LINES_FORMAT
+MistralOCR.answer_format = OpenAICompatible.answer_format = LINES_FORMAT + _IN_OBJECT
+Server.answer_format = None
+Claude.answer_format = CLAUDE_FORMAT
 Gemini.prompt = GEMINI_PROMPT
 MistralOCR.prompt = JSON_OBJECT_PROMPT  # used by the chat variants (mistral:<chat-model>); the OCR model has none
 OpenAICompatible.prompt = JSON_OBJECT_PROMPT

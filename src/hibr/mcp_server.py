@@ -16,6 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from .errors import HibrError
+from .inputs import parse_pages
 
 try:
     from mcp.server import MCPServer
@@ -73,16 +74,10 @@ class EngineOut(BaseModel):
 
 
 def _pages(spec: str | None) -> list[int] | None:
-    """'1,3-5' (counted from 1) -> [0, 2, 3, 4]."""
-    if not spec or not spec.strip():
-        return None
-    out: list[int] = []
-    for part in spec.replace(" ", "").split(","):
-        a, _, b = part.partition("-")
-        if not a.isdigit() or (b and not b.isdigit()):
-            raise ToolError(f"Pages look like 1,3-5 (counted from 1), not {spec!r}")
-        out.extend(range(int(a) - 1, int(b or a)))
-    return out
+    try:
+        return parse_pages(spec)
+    except HibrError as e:
+        raise ToolError(str(e)) from e
 
 
 def build(allow_cloud: bool = False, roots: list[Path] | None = None):

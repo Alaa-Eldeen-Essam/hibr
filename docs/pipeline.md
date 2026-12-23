@@ -110,8 +110,8 @@ that are safe to fix from the text alone, and only in lines that have digits:
 >>> from hibr.postprocess.digits import normalize_line
 >>> normalize_line("Date: 12 / 03 / 2025")      # no spaces inside a date
 'Date: 12/03/2025'
->>> normalize_line("Total 1O5.5l")              # O and l inside a number are 0 and 1
-'Total 105.51'
+>>> normalize_line("Total 1O5.l5")              # O and l inside a number are 0 and 1
+'Total 105.15'
 >>> normalize_line("Oslo")                      # but not in a word
 'Oslo'
 >>> normalize_line("٠١٢3٤")                     # one number, one kind of digits: the majority wins

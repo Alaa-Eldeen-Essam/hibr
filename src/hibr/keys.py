@@ -47,17 +47,20 @@ def get(provider: str) -> tuple[str | None, str | None]:
     return (key, str(_file())) if key else (None, None)
 
 
+def _save(data: dict) -> None:
+    config.write_whole(_file(), json.dumps(data, indent=2))
+    try:
+        os.chmod(_file(), 0o600)  # owner only, where the OS supports it
+    except OSError:
+        pass
+
+
 def set_key(provider: str, key: str) -> None:
     if provider not in PROVIDERS:
         raise KeyError(provider)
     data = _stored()
     data[provider] = key.strip()
-    _file().parent.mkdir(parents=True, exist_ok=True)
-    _file().write_text(json.dumps(data, indent=2), encoding="utf-8")
-    try:
-        os.chmod(_file(), 0o600)  # owner only, where the OS supports it
-    except OSError:
-        pass
+    _save(data)
 
 
 def remove(provider: str) -> bool:
@@ -65,7 +68,7 @@ def remove(provider: str) -> bool:
     if provider not in data:
         return False
     del data[provider]
-    _file().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    _save(data)
     return True
 
 

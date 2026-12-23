@@ -40,6 +40,7 @@ class FieldValue:
     found: bool | None = None  # True: an OCR read of the page has this text too. None: not looked up
     problem: str | None = None  # what an add-on field list found wrong with the value
     normal: str | None = None  # the value in a machine form (2025-03-21, 1250.00), when a field list gives one
+    items: list[str] | None = None  # a field with several values ("prices"): each one; `value` has them joined with "; "
 
 
 @dataclass
@@ -120,7 +121,7 @@ def parse(text: str, names: list[str]) -> dict[str, str | None]:
     """A model's JSON answer -> {name: value or None}. Blank answers, and the field's own name echoed back, are None."""
     m = re.search(r"\{.*\}", re.sub(r"<think>.*?</think>", "", text, flags=re.S), re.S)
     try:
-        got = json.loads(m.group(0)) if m else None
+        got = json.loads(m.group(0), parse_int=str, parse_float=str) if m else None  # 5.10 stays 5.10
     except ValueError:
         got = None
     if not isinstance(got, dict):
@@ -130,8 +131,30 @@ def parse(text: str, names: list[str]) -> dict[str, str | None]:
         v = got.get(n)
         v = json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else "" if v is None else str(v).strip().strip(",;:").strip()
         plain = "".join(_tokens(v))
-        out[n] = None if plain in _BLANK or plain == "".join(_tokens(n)) else v
+        filler = re.fullmatch(r"[\[<{(][^\d\"]*[\]>})]", v) and set(_tokens(n)) & set(_tokens(v))  # "[list of prices]"
+        out[n] = None if plain in _BLANK or plain == "".join(_tokens(n)) or filler else v
     return out
+
+
+def several(value: str) -> list[str] | None:
+    """The values in a model's answer that is a list, such as "[180, 25, 60]" or '["2,160", "1,000"]'; None if it is not."""
+    s = value.strip()
+    if not (s.startswith("[") and s.endswith("]")):  # bare numbers: "12,40,15,5", but not 1,250,000 or 12,34,567
+        if re.fullmatch(r"\d{1,3}(,\d{2,3})*,\d{3}", s):
+            return None
+        bare = re.split(r"\s*;\s*|,\s+" if re.search(r";|,\s", s) else ",", s)
+        one = r"[^\w\s]{0,2}\s?\d[\d.,]*\s?(?:[^\w\s]|[A-Z]{3})?"  # also "5,40 €, 3,90 €, 4,20 €"
+        return bare if len(bare) > 2 and all(re.fullmatch(one, b) for b in bare) else None
+    try:
+        got = json.loads(s, parse_int=str, parse_float=str) if '"' in s else None
+    except ValueError:
+        got = None
+    if got is None:  # without quotes, "2,160, 1,000" is two numbers: only a comma with a space separates
+        got = re.split(r",\s+" if re.search(r",\s", s) else ",", s[1:-1])
+    got = [" ".join(str(x) for x in v.values() if x) if isinstance(v, dict) else str(v) for v in got if v is not None]
+    got = [v.strip(" \"'") for v in got]
+    got = [v for v in got if v]
+    return got if len(got) > 1 else None
 
 
 def _ask(engine, image, names: list[str]) -> dict[str, str | None]:
@@ -142,17 +165,32 @@ def _ask(engine, image, names: list[str]) -> dict[str, str | None]:
 
     template = json.dumps({n: "" for n in names}, ensure_ascii=False, indent=1)
     if isinstance(engine, GGUFOCR):
-        from .runtime.llama import get_server
+        from .runtime.llama import using
 
         prompt = (GLM_PROMPT if engine.name == "glm-ocr" else PROMPT) + template
         t = time.perf_counter()
-        text = get_server(engine.package).chat(image, prompt, 200 + 80 * len(names), engine.text_first, _schema(names))
+        with using(engine.package) as srv:
+            text = srv.chat(image, prompt, 200 + 80 * len(names), engine.text_first, _schema(names))
         usage.record(engine, time.perf_counter() - t, "fields")
     else:
         engine.prompt = PROMPT + template
         usage.metered(engine, image, "fields")
         text = _reply_text(engine.last_raw)
     return parse(text, names)
+
+
+PICKERS = ("glm-ocr", "hf", "server", "gemini", "openai", "openrouter", "groq", "claude", "mistral")
+
+
+def picks_fields(name: str) -> bool:
+    """Can this engine follow the instruction to pick out fields? The others only transcribe the page."""
+    base, _, variant = name.strip().partition(":")
+    base = base.lower()
+    if base == "mistral":
+        from . import cloud_models
+
+        return "ocr" not in (variant or cloud_models.saved("mistral") or "ocr")
+    return base in (*PICKERS, "auto")
 
 
 def _engine(name: str, langs):
@@ -168,7 +206,7 @@ def _engine(name: str, langs):
             raise ModelNotInstalled(DEFAULT)
     base, _, variant = name.partition(":")
     base = base.lower()
-    if base not in ("glm-ocr", "hf", "server", "gemini", "openai", "openrouter", "groq", "claude", "mistral"):
+    if base not in PICKERS:
         raise HibrError(f"{name} only transcribes pages; it can't pick out fields. Use glm-ocr (the default), an hf: or "
                         "server: vision model, or a cloud chat model such as gemini")
     engine = OCR(name, langs=langs).engine
@@ -229,6 +267,34 @@ def locate(value: str, name: str, page: Page) -> tuple[bool, BBox | None]:
     return False, None
 
 
+def locate_all(items: list[str], page: Page) -> list[tuple[bool, BBox | None]]:
+    """(is it on the page, its line's box) for each of several values."""
+    rows = _rows(page)
+    return [(i is not None, rows[i][1] if i is not None else None) for i in rows_of(items, rows)]
+
+
+def rows_of(items: list[str], rows: list[tuple[str, BBox | None]]) -> list[int | None]:
+    """The row each of several values is in. They are looked for in reading order, one after the other, and as close
+    together as possible: a "25" in the price column, not the one in the address."""
+    words = [(t, i) for i, (text, _) in enumerate(rows) for t in _tokens(text)]
+    want = [_tokens(v) for v in items]
+    spots = [[k for k in range(len(words) - len(w) + 1) if w and [t for t, _ in words[k:k + len(w)]] == w
+              and words[k][1] == words[k + len(w) - 1][1]] for w in want]
+    best: list[int | None] = [None] * len(items)
+    rank = (0, 0)
+    for first in {k for s in spots for k in s}:
+        picked: list[int | None] = []
+        at = first
+        for w, s in zip(want, spots):
+            k = next((k for k in s if k >= at), None)
+            picked.append(k)
+            at = at if k is None else k + len(w)
+        hit = [k for k in picked if k is not None]
+        if hit and (len(hit), hit[0] - hit[-1]) > (rank if any(b is not None for b in best) else (0, 0)):
+            best, rank = picked, (len(hit), hit[0] - hit[-1])
+    return [words[k][1] if k is not None else None for k in best]
+
+
 # ---------------------------------------------------------------- the whole thing
 
 
@@ -261,7 +327,7 @@ def extract(source, names, langs="en", engine: str = "auto", pages=None, *, clea
         index = pages[i] if pages is not None else i
         if finish and find:  # it looks for what the model missed, so it needs every page's text
             read, reader, find = _read_page(read, reader, image, index, langs)
-        k = cache.key(image, {"fields": missing, "engine": full, "hibr": __version__, "server": _server(model)}) if keep else None
+        k = cache.key(image, {"fields": missing, "form": 2, "engine": full, "hibr": __version__, "server": _server(model)}) if keep else None
         got = cache.get_json(k) if k else None
         if got is None:
             got = _ask(model, image, missing)
@@ -270,12 +336,23 @@ def extract(source, names, langs="en", engine: str = "auto", pages=None, *, clea
         for n in missing:
             if got.get(n) is None:
                 continue
-            fv = out.fields[n] = FieldValue(value=got[n], page=index)
+            items = several(got[n])
+            fv = out.fields[n] = FieldValue(value="; ".join(items) if items else got[n], page=index, items=items)
             if not find:
                 continue
             read, reader, find = _read_page(read, reader, image, index, langs)
             if find:
-                fv.found, fv.box = locate(fv.value, n, next(p for p in read.pages if p.index == index))
+                on = next(p for p in read.pages if p.index == index)
+                if not items and "\n" in fv.value and not locate(fv.value, n, on)[0]:  # not an address printed in one place
+                    items = fv.items = [ln.strip() for ln in fv.value.splitlines() if ln.strip()]
+                    fv.value = "; ".join(items)
+                if items:
+                    places = locate_all(items, on)
+                    fv.found, boxes = all(ok for ok, _ in places), [b for _, b in places if b]
+                    fv.box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes),
+                              max(b[3] for b in boxes)) if boxes else None
+                else:
+                    fv.found, fv.box = locate(fv.value, n, on)
     if finish:
         finish(out, read)
     if check:
