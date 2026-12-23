@@ -13,6 +13,7 @@
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest"><img src="https://img.shields.io/github/v/release/Alaa-Eldeen-Essam/hibr?label=desktop%20app" alt="Desktop app release"></a>
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml"><img src="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <a href="https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr"><img src="https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr/badges/score.svg" alt="Hibr OCR MCP server on Glama"></a>
 </p>
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/hibr.gif" alt="Photo in, text out: a paragraph on a handwritten page from Alexander Graham Bell's 1876 lab notebook is turned line by line into typed text next to it, then copied. Read offline by Hibr OCR" width="900"></p>
@@ -285,6 +286,9 @@ Pages stay on your computer: cloud engines are hidden from the agent unless you 
 
 Setup for each client, step by step: [https://alaa-eldeen-essam.github.io/hibr/ocr-mcp-server.html](https://alaa-eldeen-essam.github.io/hibr/ocr-mcp-server.html). With [uv](https://docs.astral.sh/uv/) you
 can start it without installing: `uvx --from "hibr[mcp]" hibr mcp`.
+
+Hibr's MCP server is also [listed on Glama](https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr), where you can browse its tools, check its quality score and try the server
+online with the [MCP Inspector](https://glama.ai/mcp/inspector). To read your own documents, run it on your computer.
 
 ## Cloud costs
 
