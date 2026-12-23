@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New walkthrough video of the current app (https://youtu.be/veR9GGnq6QQ) and a 60-second one (https://youtu.be/jcxuG_A5rEQ).
+- New walkthrough video of the current app (https://youtu.be/veR9GGnq6QQ) and a 60-second one (https://youtu.be/jcxuG_A5rEQ), and the walkthrough in Egyptian Arabic (https://youtu.be/gj1c6k-yCoA).
 
 Fixed in the app:
 
