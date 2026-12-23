@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.1 (23 Dec 2026)
 
 - Two new website pages: [compare OCR engines on your own computer](https://alaa-eldeen-essam.github.io/hibr/compare-ocr-engines.html) and
   [the OCR MCP server](https://alaa-eldeen-essam.github.io/hibr/ocr-mcp-server.html), with the setup for Claude, Cursor and VS Code.
