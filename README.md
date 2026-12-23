@@ -235,7 +235,7 @@ hibr run scan.png -m gemini -f json --raw   # a cloud engine; --raw keeps the pr
 hibr compare scan.png -m surya,glm-ocr,paddle -l ja   # also: -l ar,en, -l hi, -l ru ...
 hibr compare invoice.pdf -m glm-ocr,paddle --fields "invoice number,total"   # the same fields, disagreements first
 hibr corrections on                   # keep the lines you fix in the app as training data; then: export lines.zip, clear, off
-hibr engines                          # every engine, installed or not, with its licence
+hibr engines                          # every engine: ready, or what it still needs, and its licence
 hibr key set gemini                   # a cloud key, typed without echo (also: hibr key list, hibr key rm)
 hibr server url http://localhost:1234/v1   # your own model server (LM Studio here; Ollama is the default)
 hibr server models                    # its models (Ollama: which read images); then -m server:<model>
@@ -279,7 +279,7 @@ settings:
 | `read_document` | The text of an image or PDF, and every line with its pixel box on its page (and which engine `auto` chose, and why) |
 | `find_text` | Every line that contains a word, phrase or number, with its page and box: the agent can show you where it found it |
 | `extract_fields` | The fields it names (an invoice number, a date, a total), each with its page and box, and whether an OCR read found the same text |
-| `list_engines` | The engines ready on this computer and their languages |
+| `list_engines` | Every OCR engine: whether it can read now, what is missing if not (such as the `hibr pull` command), and its languages |
 
 Pages stay on your computer: cloud engines are hidden from the agent unless you start it with `hibr mcp --allow-cloud`.
 `--root <folder>` (repeatable) limits which files it may read. Engines stay loaded between calls.

@@ -203,16 +203,17 @@ def rm(name: str, yes: bool = typer.Option(False, "--yes", "-y")):
 
 @app.command()
 def engines():
-    """Engines and whether their Python package is installed."""
+    """Engines, whether they can read now, and what is missing if not."""
     from .ocr import list_engines
+    from .readiness import missing
 
     t = Table("engine", "ready", "languages", "licence", "about", box=None, header_style="bold")
     for e in list_engines():
         langs = e["languages"]
         langs = "many" if isinstance(langs, str) else ",".join(langs) if len(langs) <= 4 else f"{len(langs)}"
-        missing = f"hibr key set {e['name']}" if e["cloud"] else f"pip install hibr[{e['name'].split('-')[0]}]"
+        need = missing(e["name"])
         t.add_row(f"[cyan]{e['name']}[/]" + (" [yellow]cloud[/]" if e["cloud"] else ""),
-                  "[green]yes[/]" if e["installed"] else f"[dim]{escape(missing)}[/]",
+                  "[green]yes[/]" if need is None else f"[dim]{escape(need)}[/]",
                   langs, e["licence"], e["description"])
     console.print(t)
     console.print("\nA number means: see the list with [cyan]hibr languages <engine>[/]. "

@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.10.2 (24 Dec 2026)
 
 - The MCP server is listed on Glama (https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr); the README links to it.
 - New walkthrough video of the current app (https://youtu.be/veR9GGnq6QQ) and a 60-second one (https://youtu.be/jcxuG_A5rEQ), and the walkthrough in Egyptian Arabic (https://youtu.be/gj1c6k-yCoA).
+
+Fixed:
+
+- `list_engines` in the MCP server said that engines such as `glm-ocr` were ready before their model was downloaded. `ready` now
+  means that the engine can read now, and the new `missing` says what to do first, such as `hibr pull glm-ocr`. `hibr engines` shows the same.
+- The MCP tools' descriptions say when to use each one and what happens when a model is missing.
 
 Fixed in the app:
 

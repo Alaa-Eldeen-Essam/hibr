@@ -68,7 +68,8 @@ class FieldOut(BaseModel):
 
 class EngineOut(BaseModel):
     name: str
-    ready: bool = Field(description="installed (local) or key set (cloud)")
+    ready: bool = Field(description="can read now: its package and a model are on this computer (local), or its key is set (cloud)")
+    missing: str | None = Field(None, description="what the user still has to run or do first; null when ready")
     cloud: bool
     languages: list[str] | str
     description: str
@@ -139,6 +140,9 @@ def build(allow_cloud: bool = False, roots: list[Path] | None = None):
                       layout: bool = False) -> ReadOut:
         """Read an image or PDF on this computer: its text, and every line with its pixel box on its page.
 
+        Use it for the whole text; use find_text to locate one word or number, and extract_fields for named values.
+        The file is not changed and nothing is downloaded: if a model is missing, the error names the command the user
+        has to run. The first read loads the model, so it is slower than the next ones.
         path: absolute path of the file. langs: the document's languages, e.g. "en", "fr,en", "ja", "ar,en".
         engine: "auto" (the best installed engine for the languages) or a name from list_engines.
         pages: for PDFs, e.g. "1" or "1,3-5" (counted from 1); all pages when empty.
@@ -153,7 +157,10 @@ def build(allow_cloud: bool = False, roots: list[Path] | None = None):
     def find_text(path: str, query: str, langs: str = "en", engine: str = "auto", pages: str | None = None) -> list[Match]:
         """Find where a word, phrase or number is in a document: each line that contains it, with its page and box.
 
-        Matching ignores case and spaces, so "INV 2025" finds "Invoice inv2025-117". Same arguments as read_document."""
+        Matching ignores case and spaces, so "INV 2025" finds "Invoice inv2025-117". An empty list means the OCR
+        text does not contain it. Use it to show where something is; use read_document for the whole text and
+        extract_fields when you know a value's name but not the value. query: what to look for. path, langs, engine and
+        pages: as in read_document."""
         want = "".join(query.split()).casefold()
         if not want:
             raise ToolError("Give a word, phrase or number to find")
@@ -166,9 +173,12 @@ def build(allow_cloud: bool = False, roots: list[Path] | None = None):
                        pages: str | None = None) -> list[FieldOut]:
         """Pick named fields out of a document, e.g. ["invoice number", "date", "total"]: each value with its page and box.
 
-        A field that is not in the document has value null. found=false means an OCR read of the page did not find that
-        text, so don't rely on it. Use the names printed on the document when you know them. engine: "auto" is a local
-        model (glm-ocr)."""
+        Use it when you know what a value is called; use find_text when you know the value itself, and read_document for
+        the whole text. The file is not changed and nothing is downloaded: if a model is missing, the error names the
+        command the user has to run. A field that is not in the document has value null. found=false means an OCR read of the page did not find that
+        text, so don't rely on it. Use the names printed on the document when you know them.
+        path: absolute path of the file. fields: the names to look for. langs and pages: as in read_document.
+        engine: "auto" is a local model (glm-ocr)."""
         from .fields import extract
 
         p = checked(path)
@@ -183,8 +193,16 @@ def build(allow_cloud: bool = False, roots: list[Path] | None = None):
 
     @mcp.tool(name="list_engines", annotations=READ_ONLY)
     def list_engines_tool() -> list[EngineOut]:
-        """Hibr's OCR engines: which are ready on this computer, which are cloud, and their languages."""
-        return [EngineOut(name=e["name"], ready=e["installed"], cloud=e["cloud"], languages=e["languages"],
-                          description=e["description"]) for e in list_engines() if allow_cloud or not e["cloud"]]
+        """List Hibr's OCR engines: which can read now, what is missing for the others, which are cloud, and their languages.
+
+        Call it before you name an engine in read_document, find_text or extract_fields, or when one of them says that a
+        model is missing; with engine "auto" you don't need it. It checks the computer at the time of the call, loads no
+        model and downloads nothing. ready=false comes with `missing`: the command or step for the user. An engine with
+        one model per language (paddle, easyocr, tesseract) is ready when at least one language is there."""
+        from .readiness import missing
+
+        shown = [(e, missing(e["name"])) for e in list_engines() if allow_cloud or not e["cloud"]]
+        return [EngineOut(name=e["name"], ready=need is None, missing=need, cloud=e["cloud"], languages=e["languages"],
+                          description=e["description"]) for e, need in shown]
 
     return mcp

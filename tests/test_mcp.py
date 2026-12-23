@@ -41,6 +41,7 @@ def server(monkeypatch):
     monkeypatch.setattr(hibr.ocr, "list_engines", lambda: [
         {"name": "tesseract", "installed": True, "cloud": False, "languages": "many", "description": "Tesseract"},
         {"name": "gemini", "installed": True, "cloud": True, "languages": "many", "description": "Gemini"}])
+    monkeypatch.setattr("hibr.readiness.missing", lambda name: "hibr pull tesseract:<lang>")
     FakeOCR.made.clear()
     return build()
 
@@ -66,8 +67,9 @@ async def test_find_text_says_where_and_engines_stay_loaded(server):
 @pytest.mark.anyio
 async def test_errors_reach_the_agent_and_cloud_needs_consent(server, tmp_path):
     async with Client(server) as c:
-        names = [e["name"] for e in (await c.call_tool("list_engines", {})).structured_content["result"]]
-        assert names == ["tesseract"]  # cloud engines are hidden without --allow-cloud
+        engines = (await c.call_tool("list_engines", {})).structured_content["result"]
+        assert engines[0]["ready"] is False and engines[0]["missing"] == "hibr pull tesseract:<lang>"
+        assert [e["name"] for e in engines] == ["tesseract"]  # cloud engines are hidden without --allow-cloud
         r = await c.call_tool("read_document", {"path": str(IMG), "engine": "gemini"})
         assert r.is_error and "--allow-cloud" in r.content[0].text
         r = await c.call_tool("read_document", {"path": str(tmp_path / "nope.png")})
