@@ -29,5 +29,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      # GitHub can take a few seconds to list the uploaded site; without this the deploy step sometimes finds nothing.
+      - run: sleep 15
       - id: deployment
         uses: actions/deploy-pages@v4
