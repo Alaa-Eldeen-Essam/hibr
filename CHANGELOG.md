@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The MCP server is listed on mcpservers.org (https://mcpservers.org/servers/alaa-eldeen-essam/hibr); the README links to it.
+- The MCP server is listed on the TensorBlock MCP Index (https://www.tensorblock.co/mcp/servers/github-alaa-eldeen-essam-hibr-7b84deb5); the README links to it.
 
 ## 0.10.2 (24 Dec 2026)
 
