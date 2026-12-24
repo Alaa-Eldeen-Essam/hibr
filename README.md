@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark-dark.svg">
-    <img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark-light.svg" alt="Hibr OCR" width="420">
-  </picture>
+  <img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark.svg" alt="Hibr OCR" width="420">
 </p>
 
 <p align="center"><b>Hibr OCR: like Ollama, but for OCR.</b><br>Pull, run and compare OCR models locally, in every language.</p>

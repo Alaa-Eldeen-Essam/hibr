@@ -82,7 +82,8 @@ def defs(uid: str, light: bool) -> str:
 
 
 def mark(uid: str = "", variant: str = "app") -> str:
-    """Inner SVG for a 512x512 box. variant: app (dark tile), plain (no tile, for light pages), small (favicon)."""
+    """Inner SVG for a 512x512 box. variant: app (dark tile), bare (app without its tile, to sit on a dark one),
+    plain (no tile, for light pages), small (favicon)."""
     if variant == "small":  # 16-32 px: bigger shapes, two lines, no glow
         return (f'{defs(uid, False)}<rect width="512" height="512" rx="114" fill="url(#bg{uid})"/>'
                 f'<g clip-path="url(#drop{uid})"><rect x="100" y="50" width="312" height="230" fill="#fff"/>'
@@ -91,7 +92,7 @@ def mark(uid: str = "", variant: str = "app") -> str:
                 f'<rect x="70" y="278" width="372" height="18" rx="9" fill="{CYAN}"/>')
     ink = INK_DARK if variant == "plain" else f"url(#ink{uid})"
     lines_fill = INK_DARK if variant == "plain" else "#ffffff"
-    tile = "" if variant == "plain" else f'<rect width="512" height="512" rx="114" fill="url(#bg{uid})"/>'
+    tile = "" if variant in ("plain", "bare") else f'<rect width="512" height="512" rx="114" fill="url(#bg{uid})"/>'
     glow = "" if variant == "plain" else (f'<rect x="78" y="280" width="356" height="12" rx="6" fill="{CYAN}" '
                                          f'filter="url(#glow{uid})" opacity=".85"/>')
     bars = "".join(f'<rect x="{x}" y="{y}" width="{w}" height="20" rx="10"/>' for y, words in LINES for x, w in words)
@@ -105,10 +106,11 @@ def icon_svg(variant: str = "app") -> str:
 
 
 def wordmark_svg(theme: str) -> str:
-    """Icon + 'hibr' + divider + 'حبر'. theme: dark (for dark backgrounds) or light."""
-    latin_color = "#ffffff" if theme == "dark" else INK_DARK
-    arabic_color = CYAN if theme == "dark" else CYAN_DEEP
-    divider = "#2a3566" if theme == "dark" else "#cfd5ea"
+    """Icon + 'hibr' + divider + 'حبر'. theme: dark (for dark backgrounds), light, or tile (brings its own
+    dark background, so it reads on any page)."""
+    latin_color = INK_DARK if theme == "light" else "#ffffff"
+    arabic_color = CYAN_DEEP if theme == "light" else CYAN
+    divider = {"dark": "#2a3566", "light": "#cfd5ea", "tile": "#46549a"}[theme]
     icon = 150
     latin, lw, (l_top, _) = shape("hibr", INTER, 124, tracking=-4)  # SVG y-down: ymin is the top
     arabic, aw, (a_top, _) = shape("حبر", KUFI, 92)
@@ -118,9 +120,12 @@ def wordmark_svg(theme: str) -> str:
     x_latin = icon + 34
     x_div = x_latin + lw + 34
     x_arabic = x_div + 34
-    width = x_arabic + aw + 8
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0f} {icon}">'
-            f'<svg x="0" y="0" width="{icon}" height="{icon}" viewBox="0 0 512 512">{mark("w", "app")}</svg>'
+    width = x_arabic + aw + (34 if theme == "tile" else 8)
+    # The outline keeps the tile's edge visible on dark pages.
+    tile = (f'<rect x="1" y="1" width="{width - 2:.0f}" height="{icon - 2}" rx="33" fill="url(#bgw)" '
+            f'stroke="#46549a" stroke-width="2"/>') if theme == "tile" else ""
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0f} {icon}">{tile}'
+            f'<svg x="0" y="0" width="{icon}" height="{icon}" viewBox="0 0 512 512">{mark("w", "bare" if theme == "tile" else "app")}</svg>'
             f'<path transform="translate({x_latin:.1f},{baseline})" d="{latin}" fill="{latin_color}"/>'
             f'<rect x="{x_div:.1f}" y="34" width="3" height="84" rx="1.5" fill="{divider}"/>'
             f'<path transform="translate({x_arabic:.1f},{a_baseline:.1f})" d="{arabic}" fill="{arabic_color}"/>'
@@ -171,6 +176,7 @@ def main():
         "hibr-icon-small.svg": icon_svg("small"),
         "hibr-wordmark-dark.svg": wordmark_svg("dark"),
         "hibr-wordmark-light.svg": wordmark_svg("light"),
+        "hibr-wordmark.svg": wordmark_svg("tile"),
         "hibr-social.svg": social_png_html(),
     }
     for name, svg in files.items():
@@ -184,10 +190,10 @@ def main():
         render(files["hibr-icon.svg"], png / f"hibr-icon-{size}.png", size, size)
     for size in (48, 32, 16):
         render(files["hibr-icon-small.svg"], png / f"hibr-icon-{size}.png", size, size)
-    for theme in ("dark", "light"):
-        svg = files[f"hibr-wordmark-{theme}.svg"]
+    for name in ("hibr-wordmark-dark", "hibr-wordmark-light", "hibr-wordmark"):
+        svg = files[f"{name}.svg"]
         vb_w = float(svg.split('viewBox="0 0 ')[1].split(" ")[0])
-        render(svg, png / f"hibr-wordmark-{theme}.png", int(vb_w * 4), 600)
+        render(svg, png / f"{name}.png", int(vb_w * 4), 600)
     render(files["hibr-social.svg"], png / "hibr-social.png", 1280, 640)
 
     ico_sizes = [16, 32, 48, 64, 128, 256]
