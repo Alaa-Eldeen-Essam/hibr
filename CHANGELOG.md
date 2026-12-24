@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The MCP server is listed on mcpservers.org (https://mcpservers.org/servers/alaa-eldeen-essam/hibr); the README links to it.
+
 ## 0.10.2 (24 Dec 2026)
 
 - The MCP server is listed on Glama (https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr); the README links to it.
