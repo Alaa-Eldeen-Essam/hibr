@@ -93,6 +93,28 @@ def test_auto_routing_follows_script_and_hardware():
             assert all(not ENGINES[n].cloud for n, _ in order) and all(why for _, why in order)
 
 
+def test_auto_uses_published_results_for_languages_hibr_has_not_measured():
+    from hibr.engines import ENGINES, auto_order
+    from hibr.languages import TESSERACT
+
+    def names(langs, gpu=True):
+        return [n for n, _ in auto_order(langs, gpu)]
+
+    assert names(["fr"])[0] == "surya" and names(["vi"])[0] == "paddle"  # both Latin script, but Surya is weak on Vietnamese
+    assert names(["th"])[:2] == ["paddle", "typhoon-ocr"]
+    assert names(["gu"])[0] == "dots-ocr" and "dots-ocr" not in names(["gu"], gpu=False)  # too slow without a GPU
+    assert names(["am"]).index("tesseract") < names(["am"]).index("surya")  # Surya's makers report 29% for Amharic
+    assert names(["zh-tw"])[0] == names(["zh-tw"], False)[0] == "paddle"
+    assert names(["en", "fr"]) == names(["fr"]) and "rapidocr" not in names(["fr"])
+    assert "not measured by Hibr" in auto_order(["fr"], True)[0][1]
+    assert "same script" in auto_order(["fa"], True)[0][1] and "not measured" not in auto_order(["hi"], True)[0][1]
+    for lang in TESSERACT:
+        for gpu in (True, False):
+            order = auto_order([lang], gpu)
+            assert order and len({n for n, _ in order}) == len(order), lang
+            assert all(n in ENGINES and not ENGINES[n].cloud and why for n, why in order), lang
+
+
 def test_auto_explains_its_choice(monkeypatch):
     import hibr.ocr as ocr_mod
     from hibr import OCR

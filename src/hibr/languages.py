@@ -44,20 +44,5 @@ def is_rtl_text(text: str) -> bool:
 
 
 ARABIC_SCRIPT = {"ar", "fa", "ur", "ps", "sd", "ug", "ku"}
-CJK = {"zh", "ja", "ko"}
 LATIN = {"en", "fr", "de", "es", "it", "pt", "nl", "da", "fi", "no", "sv", "pl", "cs", "ro", "hu", "tr", "id", "ms",
          "vi", "tl", "sw", "ca", "hr", "sk", "sl", "et", "lv", "lt", "ga", "is", "af", "sq", "eu", "gl", "cy", "mt"}
-
-
-def script_group(langs: list[str]) -> str:
-    """The script family that decides which engine reads a page best: arabic, chinese, cjk, latin or other."""
-    s = set(langs)
-    if s & ARABIC_SCRIPT:
-        return "arabic"
-    if "zh" in s and s <= LATIN | {"zh"}:
-        return "chinese"
-    if s & CJK:
-        return "cjk"
-    if s <= LATIN:
-        return "latin"
-    return "other"

@@ -33,7 +33,7 @@ def test_core_install_recommends_nuqta_for_arabic(core_only):
 
 def test_core_install_english_gets_a_model_that_needs_no_package(core_only):
     r = rec_mod.recommend(["en"], gpu=False)  # the desktop installer has no engine packages: a one-click download
-    assert r["engine"] == "lighton-ocr" and r["models"] == ["llama.cpp", "lighton-ocr"] and r["pip"] is None
+    assert r["engine"] == "minicpm-ocr" and r["models"] == ["llama.cpp", "minicpm-ocr"] and r["pip"] is None
 
 
 def test_a_package_engine_still_says_what_to_install(core_only):

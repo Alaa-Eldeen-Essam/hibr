@@ -462,9 +462,11 @@ prompts.save("deepseek-ocr", "OCR")                 # every read from now on; pr
 cloud_models.save("openrouter", "x-ai/grok-4.7")    # openrouter's default model from now on
 ```
 
-`OCR("auto", langs="ja")` picks the best installed engine for the script (Arabic, Latin, Chinese, Japanese/Korean
-or other) and the hardware, following the
-[benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md). It never picks a cloud engine.
+`OCR("auto", langs="ja")` picks the best installed engine for the language and the hardware. English, Chinese, Japanese,
+Hindi, Russian and Arabic follow Hibr's own
+[benchmark](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md); other languages follow
+[published results](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md#languages-hibr-has-not-measured),
+and the reason it gives says so. It never picks a cloud engine.
 When nothing installed reads your languages it raises `hibr.NoEngine`; `hibr.recommend.recommend(["ja"])` says
 what to download.
 
@@ -540,11 +542,15 @@ sources and method: [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hib
 
 | Engine | English forms (word F1) | Chinese forms (char F1) | Japanese forms (char F1) | Hindi lines (CER) | Arabic lines (CER) | Russian printed ² (CER) |
 |---|---|---|---|---|---|---|
-| `paddle` | **0.809** | **0.990** | **0.974** | 0.095 | 0.235 | 0.506 |
+| `paddle` | 0.808 | **0.990** | **0.974** | 0.095 | 0.236 | 0.507 |
 | `gemini` | 0.780 | 0.903 | 0.828 | **0.063** | 0.305 | 0.550 |
-| `surya` | 0.759 | 0.908 | 0.918 | 0.160 | 0.057 | **0.447** |
+| `minicpm-ocr` | **0.824** | 0.807 | – | – | – | – |
+| `glm-ocr` | 0.812 | 0.945 | 0.922 | – | – | 0.648 |
+| `surya` | 0.765 | 0.909 | 0.918 | 0.163 | 0.063 | **0.446** |
 | `rapidocr` | 0.772 | **0.990** | – | – | – | – |
+| `typhoon-ocr` | 0.760 | – | – | – | – | – |
 | `doctr` | 0.757 | – | – | – | – | – |
+| `lighton-ocr` | 0.752 | 0.883 | 0.863 | – | – | – |
 | `easyocr` | 0.468 | 0.867 | 0.887 | 0.216 | 0.066 | 0.616 |
 | `tesseract` | 0.555 | 0.743 | 0.816 | 0.242 | 0.127 | 0.655 |
 | `nuqta` | – | – | – | – | **0.014** | – |
@@ -554,16 +560,38 @@ sources and method: [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hib
 | Engine | English lines (CER) | Russian words (CER) | Arabic lines (CER) |
 |---|---|---|---|
 | `gemini` | **0.036** | **0.344** | 0.323 |
-| `surya` | 0.076 | 0.562 | 0.341 |
-| `paddle` | 0.196 | 0.846 | 0.531 |
+| `minicpm-ocr` | 0.052 | – | – |
+| `glm-ocr` | 0.053 | 0.753 | – |
+| `lighton-ocr` | 0.069 | – | – |
+| `surya` | 0.076 | 0.559 | 0.342 |
+| `typhoon-ocr` | 0.108 | – | – |
+| `paddle` | 0.196 | 0.845 | 0.531 |
 | `rapidocr` | 0.352 | – | – |
 | `doctr` | 0.464 | – | – |
-| `easyocr` | 0.516 | 0.892 | 0.474 |
+| `easyocr` | 0.515 | 0.892 | 0.474 |
 | `tesseract` | 0.570 | 0.997 | 0.700 |
-| `nuqta` | – | – | **0.153** |
+| `nuqta` | – | – | **0.149** |
 
-The newer llama.cpp models (`lighton-ocr`, `glm-ocr`, `minicpm-ocr`, `typhoon-ocr`, …) are not in this benchmark yet. More sets (Arabic books and slides,
-with every engine's times) are in [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md).
+**The same English forms on worse pages** (word F1, higher is better)
+
+| Engine | As scanned | Tilted 2–10° | Faint and noisy | Photographed |
+|---|---|---|---|---|
+| `minicpm-ocr` | **0.824** | **0.807** | **0.803** | 0.770 |
+| `glm-ocr` | 0.812 | 0.791 | 0.785 | **0.772** |
+| `typhoon-ocr` | 0.760 | 0.770 | 0.777 | 0.756 |
+| `paddle` | 0.808 | 0.770 | 0.752 | 0.725 |
+| `surya` | 0.765 | 0.758 | 0.739 | 0.711 |
+| `lighton-ocr` | 0.752 | 0.745 | 0.731 | 0.707 |
+| `rapidocr` | 0.772 | 0.726 | 0.722 | 0.641 |
+| `doctr` | 0.757 | 0.675 | 0.701 | 0.570 |
+| `easyocr` | 0.468 | 0.372 | 0.366 | 0.192 |
+| `tesseract` | 0.555 | 0.222 | 0.482 | 0.113 |
+
+`--clean basic` straightens and cleans a page before reading. It helps the classic engines most on tilted pages: on tilted Arabic book pages
+Tesseract's error rate fell from 0.725 to 0.330 and EasyOCR's from 0.660 to 0.204. On photographed forms it made nine
+of the ten engines worse, so leave it off there. On English forms, OCR vision models gain little from it.
+
+A dash means that engine was not run on that set. More sets (Arabic books and slides, tilted Chinese forms), clean-up results and times are in [docs/benchmark.md](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/benchmark.md).
 
 ² A synthetic stress test (mixed fonts, letter-spacing, distorted words), so every engine scores low.
 
@@ -576,8 +604,9 @@ classic OCR engines (Tesseract, PaddleOCR, EasyOCR) and OCR vision models (GLM-O
 
 ### What is the best free OCR engine that works offline?
 
-It depends on the document. In [our benchmark](#benchmark), PaddleOCR led on English, Chinese and Japanese forms, Surya was
-the best local engine on English handwriting and Russian print, Nuqta led on Arabic, and Tesseract needs the least from the computer.
+It depends on the document. In [our benchmark](#benchmark), MiniCPM-OCR, GLM-OCR and PaddleOCR were close together
+on English forms, PaddleOCR and RapidOCR led on Chinese forms and PaddleOCR on Japanese ones, MiniCPM-OCR and GLM-OCR were the best
+local engines on English handwriting, Surya on Russian, Nuqta on Arabic, and Tesseract needs the least from the computer.
 `hibr compare page.png -m tesseract,surya,paddle` shows them on your own page, which tells you more than any ranking
 ([how to compare OCR engines on your own computer](https://alaa-eldeen-essam.github.io/hibr/compare-ocr-engines.html)).
 
@@ -622,8 +651,8 @@ explains how to set up, run the tests and add an engine.
 
 | What | Why |
 |---|---|
-| **Fresh benchmark** | Re-run the benchmark on the current version and add `lighton-ocr`, `glm-ocr`, `dots-ocr` and the other newer models, so `auto` can use them with evidence, and so the clean-up step below has numbers to beat. |
-| **Clean up the image before reading** | A first step is in (`--clean basic`: straighten tilted scans up to 15 degrees, lift faint pages). Next: measure it on new tilted, faint and photographed test pages for every engine, and try more methods, keeping what scores best. |
+| **Speed of the newer models** | The benchmark has the accuracy of `minicpm-ocr`, `glm-ocr`, `lighton-ocr` and `typhoon-ocr`; next are their full-speed times and `dots-ocr`, so `auto` can weigh accuracy against speed. |
+| **Clean up the image before reading** | A first step is in (`--clean basic`) and measured: it helps tilted pages, but not photographed ones. Next: try methods for faint and photographed pages, keeping what scores best. |
 | **Comparison pages** | One page per language and document type on the website, with every engine's results with and without clean-up, the Hibr version, the date and one command to reproduce it. |
 | **Score engines on your own pages** | Give a few pages with their correct text and get each engine's character and word error rate, to pick the best one for your documents. |
 | **More engines (about 45 in all)** | More local models and cloud services, each checked against its official source. |
