@@ -4,6 +4,7 @@
 
 - The MCP server is listed on mcpservers.org (https://mcpservers.org/servers/alaa-eldeen-essam/hibr); the README links to it.
 - The MCP server is listed on the TensorBlock MCP Index (https://www.tensorblock.co/mcp/servers/github-alaa-eldeen-essam-hibr-7b84deb5); the README links to it.
+- The MCP server is listed on mcprush (https://mcprush.com/alaa-eldeen-essam/hibr-ocr-mcp); the README links to it.
 - The logo in the README has its own dark background, so the name can be read on light and dark pages.
 - The benchmark now covers MiniCPM-OCR, GLM-OCR, LightOnOCR and Typhoon OCR, and tilted, faint and photographed pages with and without clean-up.
 - `auto` follows the new benchmark for English, Chinese, Japanese, Hindi, Russian and Arabic, and published results for each other language

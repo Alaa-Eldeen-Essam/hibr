@@ -13,6 +13,7 @@
   <a href="https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr"><img src="https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr/badges/score.svg" alt="Hibr OCR MCP server on Glama"></a>
   <a href="https://mcpservers.org/servers/alaa-eldeen-essam/hibr"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://www.tensorblock.co/mcp/servers/github-alaa-eldeen-essam-hibr-7b84deb5"><img src="https://mcp-index.tensorblock.co/v1/servers/github-alaa-eldeen-essam-hibr-7b84deb5/badge.svg" alt="Indexed on TensorBlock MCP Index"></a>
+  <a href="https://mcprush.com/to/hibr-ocr-mcp?ref=badge"><img src="https://mcprush.com/badge/hibr-ocr-mcp/compact.svg" alt="Hibr OCR MCP server on mcprush"></a>
 </p>
 
 <p align="center"><img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/docs/hibr.gif" alt="Photo in, text out: a paragraph on a handwritten page from Alexander Graham Bell's 1876 lab notebook is turned line by line into typed text next to it, then copied. Read offline by Hibr OCR" width="900"></p>
