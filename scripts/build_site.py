@@ -70,7 +70,7 @@ def shell(name: str, title: str, about: str, style: str, body: str) -> str:
 <body><div class="wrap">
 <nav><a class="brand" href="./"><img src="icon.png" alt="">Hibr OCR</a><a href="compare-ocr-engines.html">Compare OCR</a><a href="ocr-engines.html">Engines</a><a href="ocr-mcp-server.html">MCP server</a><a href="{REPO}">GitHub</a></nav>
 {body}
-<footer><a href="./">Hibr OCR</a> · <a href="{REPO}">Source</a> · <a href="{REPO}/blob/main/docs/benchmark.md">Full benchmark</a> · Apache-2.0</footer>
+<footer><a href="./">Hibr OCR</a> · <a href="{REPO}">Source</a> · <a href="{REPO}/blob/main/docs/benchmark.md">Full benchmark</a> · MITNC-1.1 licence</footer>
 </div></body>
 </html>
 """
@@ -112,7 +112,7 @@ def build(out: Path) -> None:
              "Surya, GLM-OCR, DeepSeek-OCR, Gemini, Mistral OCR, Google Cloud Vision and more.")
     page = shell("ocr-engines.html", title, about, style, f"""<h1 style="margin-top:48px">{title}</h1>
 <p class="lead" style="margin-left:0">There is no single best OCR engine: it depends on the language, the kind of page and your computer. These are the
-engines <a href="./">Hibr OCR</a> runs, a free and open-source tool, so you can try several on your own page with one command.</p>
+engines <a href="./">Hibr OCR</a> runs, a free tool with public source code, so you can try several on your own page with one command.</p>
 <pre><code>hibr compare page.png -m tesseract,surya,paddle -l en</code></pre>
 <h2>Engines that run on your own computer, offline</h2>
 {table(local)}
@@ -127,8 +127,8 @@ engines <a href="./">Hibr OCR</a> runs, a free and open-source tool, so you can 
     about = ("Run Tesseract, PaddleOCR, Surya, EasyOCR, GLM-OCR and more on the same page, side by side, offline and free. "
              "See which OCR engine reads your documents best, with measured accuracy to start from.")
     compare = shell("compare-ocr-engines.html", title, about, style, f"""<h1 style="margin-top:48px">{title}</h1>
-<p class="lead" style="margin-left:0">Published scores tell you how an engine did on someone else's pages. <a href="./">Hibr OCR</a> is a free,
-open-source tool that runs several engines on yours and puts the results next to each other.</p>
+<p class="lead" style="margin-left:0">Published scores tell you how an engine did on someone else's pages. <a href="./">Hibr OCR</a> is a
+free tool that runs several engines on yours and puts the results next to each other.</p>
 <img class="hero shot" src="compare.png" width="1440" height="860" alt="Two OCR engines reading the same German letter, side by side, with their speed">
 <p class="cap">The Compare page in the desktop app for Windows, macOS and Linux.</p>
 <h2 style="margin-top:0">Compare three engines</h2>
@@ -166,7 +166,7 @@ Russian printed set is a deliberately hard one. <a href="ocr-engines.html">All r
     vscode = html.escape(json.dumps({"mcpServers": {"hibr": {"type": "stdio", "command": "hibr", "args": ["mcp"], "tools": ["*"]}}}), quote=False)
     mcp = shell("ocr-mcp-server.html", title, about, style, f"""<h1 style="margin-top:48px">{title}</h1>
 <p class="lead" style="margin-left:0"><a href="./">Hibr OCR</a> lets your AI assistant read scanned documents, photos and PDFs with an OCR engine on
-your own computer. It's free and open source, and needs no API key.</p>
+your own computer. It's free, its source code is public, and it needs no API key.</p>
 <h2>1. Install Hibr and one engine</h2>
 <pre><code>pip install "hibr[mcp]"         # Python 3.11 or newer
 hibr pull llama.cpp
@@ -202,7 +202,7 @@ hibr pull glm-ocr               # about 1.4 GB: reads documents and extracts fie
     lead = re.search(r"^\*\*Hibr is like Ollama.*?(?=\n\n<sub>)", readme, re.S | re.M)[0].replace("**¹", "**").replace(":¹", ":")
     llms = f"""# Hibr OCR
 
-> Like Ollama, but for OCR: a free, open-source tool (Apache-2.0) to pull, run and compare OCR engines and models on your own computer, with optional cloud OCR providers. Desktop app, command line, REST API, Python library and MCP server for AI agents.
+> Like Ollama, but for OCR: a free, source-available tool (MITNC-1.1 licence) to pull, run and compare OCR engines and models on your own computer, with optional cloud OCR providers. Desktop app, command line, REST API, Python library and MCP server for AI agents.
 
 {lead}
 

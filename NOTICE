@@ -1,7 +1,9 @@
 Hibr (حبر)
 Copyright 2026 Alaa Eldeen Essam
 
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+Licensed under the MIT + No Capture License, version 1.1 (MITNC-1.1, see LICENSE). "NC" means No Capture, not NonCommercial.
+Everything published before 1 January 2027 (Hibr 0.10.2 and earlier) stays available under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0), which also covers other people's contributions made up to then.
 
 OCR engines and models used by Hibr are separate projects with their own licences; Hibr downloads models only
 when the user asks (`hibr pull`). Notably, the Surya 2.5 model weights use a modified OpenRAIL-M licence that

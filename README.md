@@ -11,7 +11,7 @@
   <a href="https://pypi.org/project/hibr/"><img src="https://img.shields.io/pypi/v/hibr?label=PyPI" alt="PyPI version"></a>
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/releases/latest"><img src="https://img.shields.io/github/v/release/Alaa-Eldeen-Essam/hibr?label=desktop%20app" alt="Desktop app release"></a>
   <a href="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml"><img src="https://github.com/Alaa-Eldeen-Essam/hibr/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
-  <a href="https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <a href="https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-MITNC--1.1-blue" alt="MITNC-1.1 licence"></a>
   <a href="https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr"><img src="https://glama.ai/mcp/servers/Alaa-Eldeen-Essam/hibr/badges/score.svg" alt="Hibr OCR MCP server on Glama"></a>
   <a href="https://mcpservers.org/servers/alaa-eldeen-essam/hibr"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://www.tensorblock.co/mcp/servers/github-alaa-eldeen-essam-hibr-7b84deb5"><img src="https://mcp-index.tensorblock.co/v1/servers/github-alaa-eldeen-essam-hibr-7b84deb5/badge.svg" alt="Indexed on TensorBlock MCP Index"></a>
@@ -643,7 +643,7 @@ with only small mistakes, while Tesseract returned nonsense for it. Handwriting 
 
 ### Is it free, and does it send my documents anywhere?
 
-It is free and open source (Apache-2.0). Local engines never send a page anywhere. A page is uploaded only when you choose a cloud
+It is free, for commercial use too, and its source code is public ([MITNC-1.1 licence](#licence)). Local engines never send a page anywhere. A page is uploaded only when you choose a cloud
 engine and add your own key.
 
 ## Future work
@@ -663,7 +663,11 @@ explains how to set up, run the tests and add an engine.
 
 ## Licence
 
-Apache-2.0. Each engine and model keeps its own licence (see the table above).
+[MITNC-1.1](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/LICENSE) (MIT + No Capture). You may use, change, share and sell Hibr, for commercial work too. The licence gives no rights
+to companies that train general AI models on public work and then restrict AI research with them, or keep their best models for a chosen few;
+the [licence text](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/LICENSE) has the exact rules. This makes Hibr source-available, not open source as the Open Source Initiative defines it.
+Everything published before 1 January 2027 stays under Apache-2.0. Each engine and model keeps its own licence (see the table above).
+
 [Code signing policy](https://github.com/Alaa-Eldeen-Essam/hibr/blob/main/docs/code-signing.md) · Hibr has no telemetry. It sends nothing unless you pull a model or pick a cloud engine,
 except one request a day to GitHub's public release list to tell you when a new version is out (nothing about you
 or your documents is sent; switch it off in Settings or with `HIBR_NO_UPDATE_CHECK=1`).

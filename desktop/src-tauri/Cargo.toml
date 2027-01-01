@@ -3,7 +3,7 @@ name = "hibr-desktop"
 version = "0.10.2"
 description = "Hibr desktop: pull, run and compare OCR models locally"
 authors = ["Alaa Eldeen Essam"]
-license = "Apache-2.0"
+license-file = "../../LICENSE"
 edition = "2021"
 
 [lib]

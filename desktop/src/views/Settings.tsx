@@ -282,7 +282,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
             {section === "about" && (
                 <div className="panel wide">
                   <h2>About</h2>
-                  <span className="hint">Hibr (حبر, “ink”): like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language. Apache-2.0 · Engines and models keep their own licences. Everything runs on this computer unless you pick a cloud engine. Made by <Link url="https://github.com/Alaa-Eldeen-Essam">Alaa Eldeen Essam</Link>.</span>
+                  <span className="hint">Hibr (حبر, “ink”): like Ollama, but for OCR. Pull, run and compare OCR engines and models locally, in every language. Licence: MITNC-1.1 · Engines and models keep their own licences. Everything runs on this computer unless you pick a cloud engine. Made by <Link url="https://github.com/Alaa-Eldeen-Essam">Alaa Eldeen Essam</Link>.</span>
                   <label className="toggle" style={{ marginTop: 10, display: "flex", gap: 8 }}>
                     <input type="checkbox" checked={updates?.enabled ?? true}
                            onChange={async (e) => setUpdates(await api.setUpdateCheck(e.target.checked).catch(() => updates))} />
