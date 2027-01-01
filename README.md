@@ -2,7 +2,9 @@
   <img src="https://raw.githubusercontent.com/Alaa-Eldeen-Essam/hibr/main/assets/logo/hibr-wordmark.svg" alt="Hibr OCR" width="420">
 </p>
 
-<p align="center"><b>Hibr OCR: like Ollama, but for OCR.</b><br>Pull, run and compare OCR models locally, in every language.</p>
+<h1 align="center">Hibr OCR: like Ollama, but for OCR</h1>
+
+<p align="center">Pull, run and compare OCR models locally, in every language.</p>
 
 <p align="center">
   <a href="https://alaa-eldeen-essam.github.io/hibr/"><img src="https://img.shields.io/badge/website-hibr%20OCR-22d3ee" alt="Website"></a>
@@ -185,7 +187,7 @@ nothing else is needed; a short setup on first launch helps you get the engines 
 |---|---|
 | Windows | `Hibr_<version>_x64-setup.exe` (or `.msi`) |
 | macOS (Apple silicon) | `Hibr_<version>_aarch64.dmg` (Intel Macs: `pip install hibr`) |
-| Linux | `.AppImage`, `.deb` or `.rpm` |
+| Linux (64-bit Intel/AMD) | `.AppImage` (also in the [AppImage catalogue](https://appimage.github.io/Hibr/)), `.deb` or `.rpm`, for Ubuntu 22.04, Debian 12, Fedora 36 or newer (any system with glibc 2.35 or later) |
 
 > [!WARNING]
 > **Windows shows a blue "Windows protected your PC" screen when you run the installer.** This is expected: Hibr

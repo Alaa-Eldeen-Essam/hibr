@@ -6,6 +6,8 @@
 - The MCP server is listed on the TensorBlock MCP Index (https://www.tensorblock.co/mcp/servers/github-alaa-eldeen-essam-hibr-7b84deb5); the README links to it.
 - The MCP server is listed on mcprush (https://mcprush.com/alaa-eldeen-essam/hibr-ocr-mcp); the README links to it.
 - The logo in the README has its own dark background, so the name can be read on light and dark pages.
+- The Linux app is in the AppImage catalogue (https://appimage.github.io/Hibr/); the README links to it.
+- The README has a proper title, and says which Linux systems the desktop app runs on (glibc 2.35 or later, such as Ubuntu 22.04).
 - The benchmark now covers MiniCPM-OCR, GLM-OCR, LightOnOCR and Typhoon OCR, and tilted, faint and photographed pages with and without clean-up.
 - `auto` follows the new benchmark for English, Chinese, Japanese, Hindi, Russian and Arabic, and published results for each other language
   (such as Korean, Thai, French or Tamil). It can now also pick MiniCPM-OCR, dots.ocr, PaddleOCR-VL and DeepSeek-OCR, and says when a choice is not from Hibr's own test.
